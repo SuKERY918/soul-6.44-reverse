@@ -4,6 +4,8 @@
 
 分析方式：**静态反编译（jadx）+ native 内存取证（root 直读 `/proc/pid/mem`，零注入）+ 真机抓包（堆内明文）+ 模拟器 Frida 16.7.19 动态验证**。
 
+
+> 前置项目：[soul-protocol-reverse](https://github.com/SuKERY918/soul-protocol-reverse)（6.37 的 cs 骨架与 native 战法）。本仓库是 6.44.0 的全量版本，并修正了其中 PERM2 的推导。
 ---
 
 ## 结论速览
