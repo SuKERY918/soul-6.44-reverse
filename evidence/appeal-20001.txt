@@ -1,0 +1,26 @@
+HTTP/1.1 200 OK
+Date: Wed, 02 Dec 2026 12:00:23 GMT
+Content-Type: application/json;charset=UTF-8
+Content-Length: 67
+Connection: keep-alive
+sotraceid: 71796212823171ac106b5145671
+t-id: 
+x-envoy-upstream-service-time: 1
+
+{"code":20001,"message":"用户异常","data":null,"success":false}
+
+紧随其后的下一请求（同一 api-a.soulapp.cn，at=1a236a0928a）头：
+Content-Encoding: gzip
+Connection: Keep-Alive
+di: aw/8V5yE89oDAL8Re0p3b1ST
+sdi: UExRMTEwNjdAja8EY1-JLg__9a5f9beff2103fa90fca8c0f3c42dc72
+aid: 10000003
+av: 6.44.0
+avc: 26112404
+at: 1a236a0928a
+os: android
+inituid: 2074509763
+slb: NGt3SGNGY2hvWmVyUkFwNzN1MDRacm1LTHY0WjFKckVINFBuMm40OTR2MFY5QncwVlNmTXJUVUlmOG9WMGFZZnJLcWdLdkhPOU1sVWtPUitpeFhRZmRWVmY5NGU3Z0RY
+User-Agent: cn.soulapp.android/b25cff Mozilla/5.0 (Linux; Android 17; PLQ110 Build/CP2A.260605.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0.7559.132 Mobile Safari/537.36 SoulBegin-Android-6.44.0-4g-SoulEnd
+cs: 02af480b0358ce061261772754164e32778c
+Host: api-a.soulapp.cn

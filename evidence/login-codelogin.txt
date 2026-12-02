@@ -1,0 +1,8 @@
+POST /v7/account/codeLogin?bi=%5B%221a2369be1ae%22%2C46000%2C%22OnePlus%22%2C%22Android%22%2C37%2C17%2C%22PLQ110%22%2C%22OnePlus%22%2C560%2C%221272*2603%22%2C%22yyb%22%2C%223G%22%2C%22zh_CN%22%5D&bik=32755&pageId=RegeisterLogin_AuthCodeEnter HTTP/1.1
+Host: api-account.soulapp.cn
+（请求头 body 为 gzip，抓包时 OkHttp EventListener 记录：method=POST duration=393ms）
+
+body = area=86&phone=U2pRa2EvS3l5VjZ6RmNJU3UrVTVoUT09&code=419576&sMDeviceId=202611221551453c4d3b37d8bc8abbc624d56e53f739ee01e5d6bbd74c06e1&validateChannel=CODE
+
+bi 解码后 = ["1a2369be1ae",46000,"OnePlus","Android",37,17,"PLQ110","OnePlus",560,"1272*2603","yyb","3G","zh_CN"]
+bik = 32755 (0x7FF3)

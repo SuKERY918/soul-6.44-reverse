@@ -1,0 +1,4 @@
+（原始抓取，位于 dalvik 主堆 0x2097CD5；请求行取自同段 OkHttp 日志）
+
+POST /api/v1/preAppUpgrade/bundlePatches HTTP/1.1
+

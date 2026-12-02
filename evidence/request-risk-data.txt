@@ -1,0 +1,5 @@
+（原始抓取，位于 dalvik 主堆 0x375B57C）
+
+POST /api/risk_data/report?sdkv=2.2.46.024 HTTP/1.1
+
+[body] gzip, 8491 B → 11133 B Base64 → 8240 B AES 密文（见 10.5）

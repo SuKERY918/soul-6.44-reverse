@@ -1,0 +1,27 @@
+# cs oracle: 22 rows reproduced by tools/cs_spec.py gen_cs (18/18 bytes)
+# formula: 02 | counter | [m1[i],perm1(hex8(ts))[2i:2i+2]]*4 | salt | md5(sb3+perm2(hex8(ts))+kG@yGB9)[:4] | aa | counter^0x23
+# perm1 from 42765183 -0x31 = [3,1,6,5,4,0,7,2]
+# perm2 from 25387164 -0x31 = [1,4,2,7,6,0,5,3]
+
+ts=1796210426 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67aa000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67aa000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67aa000208e0d580a008e
+ts=1796210424 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67a800020fedf3b19008e
+ts=1796210425 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67a90002033fb87cb008e
+ts=1796210426 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67aa000208e0d580a008e
+ts=1796210427 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67ab0002046566415008e
+ts=1796210428 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67ac00020ac11cca1008e
+ts=1796210426 sb3='/p' sb2='' cs=02adfbfb4dfe0df6cba000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='a' cs=02ad98fb7bfe39f6aea000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='ab' cs=02ad00fb27fe31f686a000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abc' cs=02add1fbe9fefbf67aa000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abcd' cs=02ad4ffbcafe75f683a000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abcde' cs=02ad2dfb17febef67fa000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='abcdefgh' cs=02adb6fb4bfe87f662a000208e0d580a008e
+ts=1796210426 sb3='/p' sb2='di=x&aid=1' cs=02ad15fbdbfe54f627a000208e0d580a008e
+ts=1796210426 sb3='/a' sb2='abc' cs=02add1fbe9fefbf67aa000206628121d008e
+ts=1796210426 sb3='/a?b=c' sb2='abc' cs=02add1fbe9fefbf67aa000206e0e8835008e
+ts=1796210426 sb3='/a?b=c&d=e' sb2='abc' cs=02add1fbe9fefbf67aa0002015330078008e
+ts=1796210426 sb3='/a?d=e&b=c' sb2='abc' cs=02add1fbe9fefbf67aa000202a413aed008e
+ts=1796210426 sb3='/' sb2='abc' cs=02add1fbe9fefbf67aa000200279bbe2008e
+ts=1796210426 sb3='' sb2='abc' cs=02add1fbe9fefbf67aa00020d5506d39008e

@@ -1,0 +1,91 @@
+# Soul 6.44.0 逆向：设备信息采集 / 请求签名 / 封控链路
+
+对 `cn.soulapp.android` **6.44.0（versionCode 26112404）** 的完整逆向记录：五路设备信息采集、四条外发通道的密码学、`cs`/`sign` 签名体系、以及由服务端驱动的封禁—申诉闭环。
+
+分析方式：**静态反编译（jadx）+ native 内存取证（root 直读 `/proc/pid/mem`，零注入）+ 真机抓包（堆内明文）+ 模拟器 Frida 16.7.19 动态验证**。
+
+---
+
+## 结论速览
+
+| 项 | 结论 |
+|---|---|
+| 采集规模 | `dev` 55 项系统属性、`extra_data` 132 项、`device_info` 88 项、`frigerprint` 91 项、指纹体 15 项 |
+| 采集通道 | `POST https://data-collector.soulapp.cn/api/risk_data/report?sdkv=2.2.46.024`，体 = `gzip(Base64(AES-128-CBC-PKCS5(json)))` |
+| 指纹通道 | `POST https://fingerprint.soulapp.cn/fingerprint/androidUpload?pv=2.0.26.81.18&model=…`，体 = `Base64(SoulCrypt.h(json))` |
+| 主 App 签名 | REST 头 `cs` = `SoulPowerful.h(ctx, ts, sb3, sb2)` 的 18 字节 / 36 hex，**已 18/18 字节复现**（见 [12 章](docs/12-frida实证与cs结构.md)） |
+| 采集签名 | 头 `sign` = `Base64(DES-ECB-PKCS5(appid + "-" + ms, key="soulapp1"))` |
+| 密钥 | AES key `L8rFMb79q.-mCZsi` / iv `aTACefKpu2Z-im-i`；DES 明文 `soulapp123!@#`（有效 8 字节 `soulapp1`）；埋点 DES `soulapp123!@#`、CIK `scoiuklapp!@#`、IM `123!@#zaqXSWqwer` / `123zaqwsx` |
+| 封控 | 客户端不做判定：仅按 `loginFailInfo.rejectCode`（10003 封禁 / 10005 跳 H5 / 10006 注销挽留）+ `promptWay`（POPUP / OPEN_URL）展示；HTTP 10100 + `NEED_YD_SILDER` 触发网易易盾滑块 |
+| native 保护 | `libsoulpower` / `libIncite` / `libGTNetwork` 均 **Virbox Protector**（`.note` 明文 `roteVirbox Protector`），代码运行期解密进匿名 BSS，磁盘 `r-x` 与内存逐字节相同 |
+| 反注入 | `cENV` 库启动即扫 `/proc/self/maps`，任何 frida 注入都会在数十秒内杀进程；可行路径只有 root 直读内存或在启动后短暂 attach |
+
+### `cs` 最终公式（18 字节）
+
+```
+cs = 02 | counter | [ m1[i], perm1(hex8(ts))[2i:2i+2] ] * 4 | 进程盐(2)
+       | md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] | InfoGather.aa | counter ^ 0x23
+
+m1     = md5( sb2 + "SoulPowerful" )
+perm1  = [3,1,6,5,4,0,7,2]        # "42765183" - 0x31
+perm2  = [1,4,2,7,6,0,5,3]        # "25387164" - 0x31（参考项目此处算错，是此前的关键卡点）
+sb2    = 排序后的 tk/di/sdi/aid/av/at/User-Agent 值串
+sb3    = path + "?" + 按 key 排序的 k=v&…（值已 URL 解码）
+```
+
+`tools/cs_spec.py` 实现该算法，`tools/verify_cs_oracle.py` 对 22 组真机预言机样本校验 **22/22**。
+
+---
+
+## 目录
+
+| 文档 | 内容 |
+|---|---|
+| [01 采集体系](docs/01-采集体系.md) | 三层架构、启动链、状态位 `0x11→0x33→0x77`、`GatherSession` 空实现坑 |
+| [02 字段总表](docs/02-字段总表.md) | 五个载体的字段语义（设备身份 / Hook / 模拟器 / 网络位置 / 应用规模 / 系统配置） |
+| [03 上报协议](docs/03-上报协议.md) | 四条通道的请求/响应、头顺序、重试、成功码（含 `1100`） |
+| [04 签名算法](docs/04-签名算法.md) | 八处签名入口、`cs` 的 Java 构造、`at` 混淆、真机复算 |
+| [05 native 分析](docs/05-native分析.md) | Virbox 结构、自研 loader 字符串、熵图、解密段布局、动态取证方案 |
+| [06 封控链路](docs/06-封控链路.md) | 账号端点表、`rejectCode`/`promptWay`、易盾接入、信号分级 |
+| [07 附录·索引](docs/07-附录-索引.md) | 类/方法/行号索引、脚本清单、复现命令、未决项、证据分级 |
+| [08 密钥与常量实证](docs/08-密钥与常量实证.md) | 12 项密钥的来源、扫描结果、未加壳 so 的反例 |
+| [09 复现清单与缺口](docs/09-复现清单与缺口.md) | 逐请求可复现性、JNI 缺口、服务端判定链自检、六个坑 |
+| [10 动态验证](docs/10-动态验证.md) | 真机内存取证、明文载荷、真实请求、`cs` 逐字节复算 |
+| [11 真机登录与封禁实证](docs/11-真机登录与封禁实证.md) | 移动一键登录报文、易盾滑块、`codeLogin`、10003 封禁弹窗原文、申诉 20001 |
+| [12 Frida 实证与 cs 结构](docs/12-frida实证与cs结构.md) | AES/DES 逐字节验证、`cs` 预言机差分、18/18 最终解与 PERM2 更正 |
+| [附录 A 字段明细](docs/appendix-A-fields.md) | 408 条 `put(key, expr)` 原始清单与常量解析 |
+
+## 工具
+
+```
+tools/cs_spec.py            cs 生成/校验（6.44 算法，含 --diff）
+tools/verify_cs_oracle.py   22 组 oracle 回归
+tools/verify_cs_device.py   真机样本回算（残差定位）
+tools/collect_crypto.py     采集通道 sign / AES / 端到端 verify
+tools/verify_collect_body.py 真机密文回解并重加密比对
+tools/known_keys.py         已知密钥与围栏 sign 复算
+tools/gen_fields.py         从 jadx 源生成字段附录
+tools/extract_puts.py       提取 put(k, v)
+tools/keys.py               提取所有类的写键
+tools/dexstrings.py / entropy.py / relocs.py / check_report.py
+```
+
+```bash
+python tools/cs_spec.py selftest
+python tools/verify_cs_oracle.py
+python tools/collect_crypto.py verify
+```
+
+## 证据
+
+`evidence/` 下为真机实测原文（已脱敏）：`request-risk-data.txt`、`request-bundlepatches.txt`、`payload-goble-base.json`、`payload-svcs.json`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`cs-samples.txt`、`cs-oracle.txt`、`cs-formula.txt`、`keys-soulpower.txt`、`jni-tables.txt`、`register-response.json`、`collect-crypto-vectors.txt`、`payload-goble-base-from-cipher.json`。
+
+## 未闭合
+
+`SoulCrypt.h()` 是否恒等、`Hi.bth()` 开启后的 `at` 变换、真机 `sb4` 入参时机（算法已闭合）、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md) 与 [12.4](docs/12-frida实证与cs结构.md)。
+
+## 复现环境
+
+- 静态：jadx 1.5.6、apktool、LLVM 工具链、IDA + capstone
+- 真机：OnePlus PLQ110 / Android 17 / KernelSU，`adb exec-out su -c "dd if=/proc/<pid>/mem …"` 零注入取证
+- 模拟器：MuMu（x86_64 / Android 15）+ `frida-server 16.7.19`，注意 **server 必须在 App 启动后再起，单会话 <30s**

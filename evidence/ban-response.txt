@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Date: Wed, 02 Dec 2026 11:55:16 GMT
+Content-Type: application/json;charset=UTF-8
+Content-Length: 843
+Connection: keep-alive
+sotraceid: a1796212515993ac1071a061701
+t-id: 
+x-envoy-upstream-service-time: 77
+
+{"code":10001,"message":"success","data":{"userId":-1,"birthday":null,"userCreateTime":null,"role":null,"gender":null,"signature":null,"constellation":null,"userIdEcpt":null,"avatarColor":null,"avatarUrl":null,"token":null,"avatarName":null,"isBirthday":null,"isMatch":null,"bindMail":null,"pushReceiveScope":null,"loginSuccess":false,"loginFailInfo":{"promptWay":"POPUP","popupTitle":null,"popupTxt":"亲爱的Souler，您的账号存在异常行为，为维护Soul星安全，此账号将暂时限制登录。您可以通过申诉，说明具体情况申请解除限制。账户内存在充值余额,可在申诉页面，根据《账户余额处理说明》进行处理","visitUrl":null,"failCode":null,"userIdEcpt":"emJuMFIrbGVFdnEvZ29OU1VteVFpUT09","rejectCode":10003},"register":null,"bindPhone":null,"planetVersion":null},"success":true}

@@ -1,0 +1,90 @@
+# cs oracle: (ts, sb3, sb2) -> SoulPowerful.h() output
+# h(ctx, ts_sec, sb3, sb2); counter=0xad; SEC_A=SoulPowerful
+ts=1796210426 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67aa000208e0d580a008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67aa000208e0d580a008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67aa000208e0d580a008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210424 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67a800020fedf3b19008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a 80 00 20 fe df 3b 19 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210425 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67a90002033fb87cb008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a 90 00 20 33 fb 87 cb 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67aa000208e0d580a008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210427 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67ab0002046566415008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a b0 00 20 46 56 64 15 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210428 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67ac00020ac11cca1008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a c0 00 20 ac 11 cc a1 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/p' sb2=''
+  cs=02adfbfb4dfe0df6cba000208e0d580a008e
+  bytes=02 ad fb fb 4d fe 0d f6 cb a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=fb4d0dcbaf0da36a8e2381e708b99860
+ts=1796210426 sb3='/p' sb2='a'
+  cs=02ad98fb7bfe39f6aea000208e0d580a008e
+  bytes=02 ad 98 fb 7b fe 39 f6 ae a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=987b39ae9a5c67e00f9a0d77f2a4d980
+ts=1796210426 sb3='/p' sb2='ab'
+  cs=02ad00fb27fe31f686a000208e0d580a008e
+  bytes=02 ad 00 fb 27 fe 31 f6 86 a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=002731860ece8186ce667010b0a8cdd0
+ts=1796210426 sb3='/p' sb2='abc'
+  cs=02add1fbe9fefbf67aa000208e0d580a008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/p' sb2='abcd'
+  cs=02ad4ffbcafe75f683a000208e0d580a008e
+  bytes=02 ad 4f fb ca fe 75 f6 83 a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=4fca75831edc8645841a8dd8532e4e5b
+ts=1796210426 sb3='/p' sb2='abcde'
+  cs=02ad2dfb17febef67fa000208e0d580a008e
+  bytes=02 ad 2d fb 17 fe be f6 7f a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=2d17be7fe951382c7afcb7e3b758c129
+ts=1796210426 sb3='/p' sb2='abcdefgh'
+  cs=02adb6fb4bfe87f662a000208e0d580a008e
+  bytes=02 ad b6 fb 4b fe 87 f6 62 a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=b64b8762c94db4b803e0dfeb02188bc5
+ts=1796210426 sb3='/p' sb2='di=x&aid=1'
+  cs=02ad15fbdbfe54f627a000208e0d580a008e
+  bytes=02 ad 15 fb db fe 54 f6 27 a0 00 20 8e 0d 58 0a 00 8e
+  md5(sb2+SEC_A)=15db5427c3568c4c0fbc279b776c4eb4
+ts=1796210426 sb3='/a' sb2='abc'
+  cs=02add1fbe9fefbf67aa000206628121d008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 66 28 12 1d 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/a?b=c' sb2='abc'
+  cs=02add1fbe9fefbf67aa000206e0e8835008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 6e 0e 88 35 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/a?b=c&d=e' sb2='abc'
+  cs=02add1fbe9fefbf67aa0002015330078008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 15 33 00 78 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/a?d=e&b=c' sb2='abc'
+  cs=02add1fbe9fefbf67aa000202a413aed008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 2a 41 3a ed 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='/' sb2='abc'
+  cs=02add1fbe9fefbf67aa000200279bbe2008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 02 79 bb e2 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603
+ts=1796210426 sb3='' sb2='abc'
+  cs=02add1fbe9fefbf67aa00020d5506d39008e
+  bytes=02 ad d1 fb e9 fe fb f6 7a a0 00 20 d5 50 6d 39 00 8e
+  md5(sb2+SEC_A)=d1e9fb7a2ff1ce50794aae47e53fe603

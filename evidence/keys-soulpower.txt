@@ -1,0 +1,8 @@
+{
+ "aes_key": "L8rFMb79q.-mCZsi",
+ "aes_iv": "aTACefKpu2Z-im-i",
+ "des_getDESV2Key_10000003": "soulapp123!@#",
+ "des_getDESV2Key_300013102832": "soulapp123!@#",
+ "des_effective_key_first8": "soulapp1",
+ "note": "frida16 attach on MuMu Android15 x86_64, calling cn.soulapp.android.soulpower.utils.AESUtil.getKey()/getIv() and DESUtil.getDESV2Key(String)"
+}

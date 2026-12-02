@@ -1,0 +1,18 @@
+# Soul 6.44.0 真机实测 cs 样本（androidUpload/采集与业务口同构）
+# 字段：时间 / at(hex ms) / cs(36 hex) / 尾部拆解
+
+01  2026-12-02 19:20:26  1a2367c010e  02afcbfbaefe91f697a011174593257b118c
+    bytes: 02 af cb fb ae fe 91 f6 97 a0 11 17 45 93 25 7b 11 8c
+    idx10=0x11(idx16 同)  last=0x8c=0xaf^0x23  host=prod-gradual-runtime
+
+02  2026-12-02 19:20:27  1a2367c040c  02afa2fbdffe69f654a011878f0b1a5f118c
+    bytes: 02 af a2 fb df fe 69 f6 54 a0 11 87 8f 0b 1a 5f 11 8c
+    idx10=0x11(idx16 同)
+
+03  2026-12-02 19:42:56  1a2368fd160  02af100b5c04d2061cc11187630146a7118c
+    bytes: 02 af 10 0b 5c 04 d2 06 1c c1 11 87 63 01 46 a7 11 8c
+    idx10=0x11(idx16 同)
+
+04  2026-12-02 20:00:20  1a236a0928a  02af480b0358ce061261772754164e32778c
+    bytes: 02 af 48 0b 03 58 ce 06 12 61 77 27 54 16 4e 32 77 8c
+    idx10=0x77(idx16 同)  ← InfoGather.aa 已由 0x11 变为 0x77（采集完成），实锤 idx10/idx16 = aa

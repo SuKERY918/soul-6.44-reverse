@@ -1,0 +1,17 @@
+# collect channel crypto vectors (verified in-app vs local)
+aes_key = L8rFMb79q.-mCZsi
+aes_iv  = aTACefKpu2Z-im-i
+aes_mode = AES-128-CBC / PKCS5Padding
+aes_plain = hello
+aes_cipher_hex = 37cada4bfc75944a6303e7a06adc57ab
+
+des_secret = soulapp123!@#
+des_effective_key_first8 = soulapp1
+des_mode = DES-ECB / PKCS5Padding -> Base64
+des_plain = 10000003-1730000000000
+des_b64 = QH6O4VR7I/Fv3t09R/NE0FQfiC79Wdbo
+des_matches_real_device_sign_prefix = QH6O4VR7I/  (see evidence/request-risk-data.txt)
+
+body = gzip(Base64(AES(json)))
+sign = Base64(DES(appid + '-' + millis))
+tool  = tools/collect_crypto.py verify

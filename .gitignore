@@ -1,0 +1,9 @@
+*.bin
+*.so
+*.apk
+*.idb
+*.i64
+heap*/
+dump/
+__pycache__/
+*.pyc
