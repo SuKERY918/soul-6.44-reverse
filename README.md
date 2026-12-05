@@ -8,6 +8,22 @@
 > 前置项目：[soul-protocol-reverse](https://github.com/SuKERY918/soul-protocol-reverse)（6.37 的 cs 骨架与 native 战法）。本仓库是 6.44.0 的全量版本，并修正了其中 PERM2 的推导。
 ---
 
+## 样本
+
+| 项目 | 值 |
+|---|---|
+| 文件 | [`samples/Soul_6.44.5.apk`](samples/Soul_6.44.5.apk)（Git LFS） |
+| 包名 | `cn.soulapp.android` |
+| versionName / versionCode | 6.44.5 / 26112404 |
+| 大小 | 166,753,320 字节 |
+| SHA-256 | `13DE38D57446CAFEDCC2FE32B53F7CC62E5AAD540FAAA488863EEF8BD0BE1A62` |
+| minSdk / targetSdk / ABI | 21 / 30 / arm64-v8a |
+| 签名证书 | `CN=shijiu`，证书 SHA-256 `56223d3c4e068fd8ea7b50b9855d4a1891e106dd2f251178a32e6f52a6d18a85` |
+
+克隆后 `git lfs pull` 拉取实体文件，按上表 SHA-256 校验。仓库其余章节基于 6.44.0 记录，6.44.5 的类名再锚定见 [14 章](docs/14-6.44.5类映射与再锚定.md)。
+
+---
+
 ## 结论速览
 
 | 项 | 结论 |

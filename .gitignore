@@ -7,3 +7,6 @@ heap*/
 dump/
 __pycache__/
 *.pyc
+
+# samples/ 下的 APK 走 Git LFS 入库，其余 APK 仍忽略
+!samples/*.apk
