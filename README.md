@@ -14,7 +14,7 @@
 |---|---|
 | 采集规模 | `dev` 55 项系统属性、`extra_data` 132 项、`device_info` 88 项、`frigerprint` 91 项、指纹体 15 项 |
 | 采集通道 | `POST https://data-collector.soulapp.cn/api/risk_data/report?sdkv=2.2.46.024`，体 = `gzip(Base64(AES-128-CBC-PKCS5(json)))` |
-| 指纹通道 | `POST https://fingerprint.soulapp.cn/fingerprint/androidUpload?pv=2.0.26.81.18&model=…`，体 = `Base64(SoulCrypt.h(json))` |
+| 指纹通道 | `POST https://fingerprint.soulapp.cn/fingerprint/androidUpload?pv=2.0.26.81.18&model=…`，体 = `Base64(AES-128-CBC(PKCS7, key="!n.2q6q6krWF7_WE", iv="6a54475536776e79", json + 四个 native 字段))`，`h` **不是恒等**（见 [13 章](docs/13-指纹体加密.md)） |
 | 主 App 签名 | REST 头 `cs` = `SoulPowerful.h(ctx, ts, sb3, sb2)` 的 18 字节 / 36 hex，**已 18/18 字节复现**（见 [12 章](docs/12-frida实证与cs结构.md)） |
 | 采集签名 | 头 `sign` = `Base64(DES-ECB-PKCS5(appid + "-" + ms, key="soulapp1"))` |
 | 密钥 | AES key `L8rFMb79q.-mCZsi` / iv `aTACefKpu2Z-im-i`；DES 明文 `soulapp123!@#`（有效 8 字节 `soulapp1`）；埋点 DES `soulapp123!@#`、CIK `scoiuklapp!@#`、IM `123!@#zaqXSWqwer` / `123zaqwsx` |
@@ -55,6 +55,7 @@ sb3    = path + "?" + 按 key 排序的 k=v&…（值已 URL 解码）
 | [10 动态验证](docs/10-动态验证.md) | 真机内存取证、明文载荷、真实请求、`cs` 逐字节复算 |
 | [11 真机登录与封禁实证](docs/11-真机登录与封禁实证.md) | 移动一键登录报文、易盾滑块、`codeLogin`、10003 封禁弹窗原文、申诉 20001 |
 | [12 Frida 实证与 cs 结构](docs/12-frida实证与cs结构.md) | AES/DES 逐字节验证、`cs` 预言机差分、18/18 最终解与 PERM2 更正 |
+| [13 指纹体加密](docs/13-指纹体加密.md) | `SoulCrypt.h/g` 反编译、四个 native 字段、AES key/iv、真机 harness 端到端复算 |
 | [附录 A 字段明细](docs/appendix-A-fields.md) | 408 条 `put(key, expr)` 原始清单与常量解析 |
 
 ## 工具
@@ -64,6 +65,8 @@ tools/cs_spec.py            cs 生成/校验（6.44 算法，含 --diff）
 tools/verify_cs_oracle.py   22 组 oracle 回归
 tools/verify_cs_device.py   真机样本回算（残差定位）
 tools/collect_crypto.py     采集通道 sign / AES / 端到端 verify
+tools/soulcrypt_fp.py       指纹体 g/h：构造、加密、解密、四字段拆解（selftest 4/4）
+tools/native_harness/       root 直读 dump → 镜像拼装 → 设备上直接执行 libsoulpower
 tools/verify_collect_body.py 真机密文回解并重加密比对
 tools/known_keys.py         已知密钥与围栏 sign 复算
 tools/gen_fields.py         从 jadx 源生成字段附录
@@ -80,11 +83,11 @@ python tools/collect_crypto.py verify
 
 ## 证据
 
-`evidence/` 下为真机实测原文（已脱敏）：`request-risk-data.txt`、`request-bundlepatches.txt`、`payload-goble-base.json`、`payload-svcs.json`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`cs-samples.txt`、`cs-oracle.txt`、`cs-formula.txt`、`keys-soulpower.txt`、`jni-tables.txt`、`register-response.json`、`collect-crypto-vectors.txt`、`payload-goble-base-from-cipher.json`。
+`evidence/` 下为真机实测原文（已脱敏）：`request-risk-data.txt`、`request-bundlepatches.txt`、`payload-goble-base.json`、`payload-svcs.json`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`cs-samples.txt`、`cs-oracle.txt`、`cs-formula.txt`、`keys-soulpower.txt`、`jni-tables.txt`、`register-response.json`、`collect-crypto-vectors.txt`、`soulcrypt-h-vectors.txt`、`payload-goble-base-from-cipher.json`。
 
 ## 未闭合
 
-`SoulCrypt.h()` 是否恒等、`Hi.bth()` 开启后的 `at` 变换、真机 `sb4` 入参时机（算法已闭合）、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md) 与 [12.4](docs/12-frida实证与cs结构.md)。
+`Hi.bth()` 开启后的 `at` 变换、真机 `sb4` 入参时机（算法已闭合）、指纹体 `smb` 尾 4 字符、与真实指纹抓包的对拍、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md) 与 [13.6](docs/13-指纹体加密.md)。
 
 ## 复现环境
 

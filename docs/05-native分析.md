@@ -162,4 +162,6 @@ System.loadLibrary("Incite");
 
 逐字节证据与可复算脚本见 `08-密钥与常量实证.md`。
 
+`libsoulpower.so` 的解密段已在真机 dump 出来并反编译（`SoulCrypt.g` @0x395c58、`SoulPowerful.h` @0x38515c、`getDESV2Key` @0x397380 等），指纹体算法完全闭合：AES-128-CBC/PKCS7 + 四个 native 字段，见 [13 章](13-指纹体加密.md)；复现 harness 在 `tools/native_harness/`。
+
 `AndroidManifest` 里还申请了 `READ_PHONE_STATE`、`READ_LOGS`、`GET_TASKS`、`QUERY_ALL_PACKAGES`、`LOCAL_MAC_ADDRESS`、`GET_SIGNATURES`、`READ_CONTACTS` 等——采集能力与权限声明是匹配的，但 `a00.k` 已经把 IMEI/MEID/IMSI 系列**阉割成空串**（只打日志），说明 6.44 在合规压力下做了减法，真正的设备号靠 `android_id + smid + oaid + 指纹上报返回的 sdi`。

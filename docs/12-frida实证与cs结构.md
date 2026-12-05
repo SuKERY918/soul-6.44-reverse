@@ -129,3 +129,4 @@ md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] == cs[12..15]
 | `evidence/cs-oracle.txt` | 本轮全部 oracle 输入/输出（22 组） |
 | `evidence/collect-crypto-vectors.txt` | AES/DES 两组加解密向量 |
 | `evidence/cs-formula.txt` | 22 组 oracle 与最终 18 字节公式（`tools/verify_cs_oracle.py` 可复跑） |
+| `evidence/soulcrypt-h-vectors.txt` | 指纹体 `SoulCrypt.h` 的三条真机向量（13 章） |

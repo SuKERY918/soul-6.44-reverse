@@ -1,0 +1,66 @@
+# SoulCrypt.h / g(String) 实测向量
+
+设备：OnePlus PLQ110 / Android 17 / Soul 6.44.5（versionCode 26112404）
+镜像：`soulpower_full.bin`（0x52c000），libsoulpower 基址 `0x7b5683c000`
+采集方式：`tools/native_harness/harness`，root 直读 `/proc/<pid>/mem` 拼镜像后直接执行解密代码（零注入）
+
+## 环境取值
+
+```
+boot_id        = 38360d2d-58d6-43f7-8aa3-deccb8651bb0
+ro.boot.socid  = (空)
+serial_number  = 1480300074
+wlan0          = 86:a8:9f:2a:90:30
+p2p0           = e2:42:6d:cf:15:23
+drmid          = HVSWMgTH2b0BK3edNEaLFMnIqCaGJYDNG0qJV1N3A+Y=
+                 (从 pid 24298 的 0x51A528 缓存读取，libc++ 长串：cap=0x31 size=44 ptr=0x798bfd1970)
+```
+
+## 1. AES 直调（sub_3950F8）
+
+```
+key        = !n.2q6q6krWF7_WE
+iv         = 6a54475536776e79   （ASCII；源常量 jTGU6wnygEH*h83u 前 8 字节经 hex 编码）
+plaintext  = hello
+ciphertext = 6beddc74e90b91fb47c240f436fcbcc5
+```
+
+## 2. gds（drmid、smb 置空）
+
+```
+input      = {"a":1,"b":"x"}
+plaintext  = {"a":1,"b":"x","btid":"38360d2d-58d6-43f7-8aa3-deccb8651bb0","drmid":"","smb":"","smn":"aa83937f9289be9413ef79faf9d565c521810c0d2"}
+ciphertext = e40399e629c3c25c9d84b358c8d3cccd33fa49cfce5635f8a370a63f992379a629f84b6cf301b8505d3bcb8ac13c28ca21078f41df9d51bdebceea39cdee7305e5fe8b99e13ea6d4f792ba7c97d4f733876dc9664059fd57f11005e81786328575bc51a3c239521b71631926768fd97fa67244104d0b520483709920104f79385477480f73e86e7bd96b15812bbfa3e9
+len        = 144
+```
+
+## 3. gd（仅 drmid 置空；smb 实算）
+
+```
+input      = {"a":1,"b":"x"}
+plaintext  = {"a":1,"b":"x","btid":"38360d2d-58d6-43f7-8aa3-deccb8651bb0","drmid":"","smb":"4f516d68d85af152c80447985d2aa8121cbf3b7cb0b4","smn":"aa83937f9289be9413ef79faf9d565c521810c0d2"}
+ciphertext = e40399e629c3c25c9d84b358c8d3cccd33fa49cfce5635f8a370a63f992379a629f84b6cf301b8505d3bcb8ac13c28ca21078f41df9d51bdebceea39cdee7305cdbe8156fa50b56471a6521c31e285676a91ebdb18a2abb79d08837eabebb2c270e9d75ac073a5a46c2bfba8b13351ed1933eb30451a96805c9028668e75d42a5324295622bbe60e73321c5f4ca09dcc64f07daa5dd03fcda157394204ff331401115136e4b3e2a8975bbfb3de76e51d
+len        = 176
+```
+
+## 4. g3（注入设备真实 drmid）
+
+```
+input      = {"a":1,"b":"x"}
+plaintext  = {"a":1,"b":"x","btid":"38360d2d-58d6-43f7-8aa3-deccb8651bb0","drmid":"HVSWMgTH2b0BK3edNEaLFMnIqCaGJYDNG0qJV1N3A+Y=","smb":"4f516d68d85af152c80447985d2aa8121cbf3b7cb0b4","smn":"aa83937f9289be9413ef79faf9d565c521810c0d2"}
+ciphertext = e40399e629c3c25c9d84b358c8d3cccd33fa49cfce5635f8a370a63f992379a629f84b6cf301b8505d3bcb8ac13c28ca21078f41df9d51bdebceea39cdee7305ee9698da18d57aca64aef817c74450004f069148ba6787e92537698286d4780517787fb43d0c5fb4be8dc4f6d93ff014a9c1184093b481cc5abee981c29428ae821d7cdb6ea6177d167c404fedf722c0478c1bd99b462f3c06e32043c5f7772711a39b81ba5b743e4dd584d0c5526d6ce7848fdb1199f4336b59a84bfbf675046fe7cff9efea4e371ed0e5aab7a8074da46169ad2b02b0e059510f02ca600345
+len        = 224    PKCS7 填充 5
+```
+
+三条密文的前 64 字节完全相同（`e40399e6…cdee7305`）：CBC 下明文从第 70 字节（`drmid` 值）或第 79 字节（`smb` 值）起分叉，落在第 64–79 字节这个分组里，于是密文从第 64 字节整块变化。
+
+## 5. 派生值
+
+```
+smn = sha1("1480300074") + "2"
+    = aa83937f9289be9413ef79faf9d565c521810c0d 2
+smb = sha1("e2:42:6d:cf:15:23")[:40] + "b0b4"
+    = 4f516d68d85af152c80447985d2aa8121cbf3b7c b0b4
+```
+
+`b0b4` 的 4 字符语义未闭合（见 docs/13 §13.6）。
