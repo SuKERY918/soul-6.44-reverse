@@ -194,7 +194,8 @@ md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] == cs[12..15]
 | 文件 | 内容 |
 |---|---|
 | `evidence/keys-soulpower.txt` | AES key/iv、DES key 的取值与来源说明 |
-| `evidence/cs-oracle.txt` | 本轮全部 oracle 输入/输出（22 组） |
+| `evidence/cs-oracle.txt` | 本轮全部 oracle 输入/输出（22 组，原始文本） |
+| `evidence/cs-oracle.json` | 由上一行解析出的 22 组 `[ts, sb3, sb2, cs]`，`tools/verify_cs_oracle.py` 直接读它复跑 22/22（`tools/cs_oracle_from_evidence.py` 可重新生成） |
 | `evidence/collect-crypto-vectors.txt` | AES/DES 两组加解密向量 |
 | `evidence/cs-formula.txt` | 22 组 oracle 与最终 18 字节公式（`tools/verify_cs_oracle.py` 可复跑） |
 | `evidence/soulcrypt-h-vectors.txt` | 指纹体 `SoulCrypt.h` 的三条真机向量（13 章） |

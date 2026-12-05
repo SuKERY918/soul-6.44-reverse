@@ -1,8 +1,12 @@
 import hashlib
 import json
 import pathlib
+import sys
 
-ROWS = json.loads(pathlib.Path(r"D:\workspace\Soul\dyn\cs_oracle.json").read_text("utf-8"))
+ROWS = json.loads(pathlib.Path(
+    sys.argv[1] if len(sys.argv) > 1
+    else pathlib.Path(__file__).resolve().parents[1] / "evidence" / "cs-oracle.json"
+).read_text("utf-8"))
 P1 = [3, 1, 6, 5, 4, 0, 7, 2]
 P2 = [1, 4, 2, 7, 6, 0, 5, 3]
 SEC_A = "SoulPowerful"

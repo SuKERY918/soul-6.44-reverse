@@ -63,7 +63,7 @@ sb3    = path + "?" + 按 key 排序的 k=v&…（值已 URL 解码）
 
 ```
 tools/cs_spec.py            cs 生成/校验（6.44 算法，含 --diff）
-tools/verify_cs_oracle.py   22 组 oracle 回归
+tools/verify_cs_oracle.py   22 组 oracle 回归（读 evidence/cs-oracle.json）
 tools/verify_cs_device.py   真机样本回算（残差定位）
 tools/collect_crypto.py     采集通道 sign / AES / 端到端 verify
 tools/soulcrypt_fp.py       指纹体 g/h：构造、加密、解密、四字段拆解（selftest 4/4）
@@ -78,13 +78,13 @@ tools/dexstrings.py / entropy.py / relocs.py / check_report.py
 
 ```bash
 python tools/cs_spec.py selftest
-python tools/verify_cs_oracle.py
+python tools/verify_cs_oracle.py   # 22/22
 python tools/collect_crypto.py verify
 ```
 
 ## 证据
 
-`evidence/` 下为真机实测原文（已脱敏）：`request-risk-data.txt`、`request-bundlepatches.txt`、`payload-goble-base.json`、`payload-svcs.json`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`cs-samples.txt`、`cs-oracle.txt`、`cs-formula.txt`、`keys-soulpower.txt`、`jni-tables.txt`、`register-response.json`、`collect-crypto-vectors.txt`、`soulcrypt-h-vectors.txt`、`payload-goble-base-from-cipher.json`。
+`evidence/` 下为真机实测原文（已脱敏）：`request-risk-data.txt`、`request-bundlepatches.txt`、`payload-goble-base.json`、`payload-svcs.json`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`cs-samples.txt`、`cs-oracle.txt`、`cs-oracle.json`、`cs-formula.txt`、`keys-soulpower.txt`、`jni-tables.txt`、`register-response.json`、`collect-crypto-vectors.txt`、`soulcrypt-h-vectors.txt`、`payload-goble-base-from-cipher.json`。
 
 ## 未闭合
 
