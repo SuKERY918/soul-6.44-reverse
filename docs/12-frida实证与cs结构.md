@@ -155,6 +155,31 @@ md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] == cs[12..15]
 残差只剩"特定样本的入参不可得"。闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），
 或补抓一条带完整 query 的请求行与同一条请求的 `cs`。
 
+### 12.4.4 6.44.5 native 实测（harness 直接调用 `h`）
+
+反编译只能证明"代码看起来是什么"，本节用真机上的原生 harness 直接执行 `h` 来证明"它实际算什么"。
+
+方法（`tools/native_harness/`）：把解密镜像 mmap 回原基址 `0x7b5683c000`；把镜像里 339 个指向外部库的指针按 `imports.txt` 用 `dlsym` 重新解析；再构造假 `JNIEnv`，实现 `h` 实际用到的槽位——`FindClass`(0x30)、`GetStaticFieldID`(0x480)、`GetStaticByteField`(0x498)、`GetStaticMethodID`(0x388)、`CallStaticObjectMethodV`(0x398)、`NewStringUTF`(0x538)、`GetStringUTFChars`(0x548)、`DeleteLocalRef`(0xB8)、`ExceptionCheck`(0x720)、`ExceptionClear`(0x88)，最后按 6 参数调用 `h(env, NULL, ctx, ts, sb3, sb2)`。
+
+三组实测（假 Context 非空、`aa` 固定 `0x11`、进程字节函数固定返回 `0x42`）：
+
+| `ts` | `sb3` | `sb2` | `CS` |
+|---|---|---|---|
+| 1796210426 | `/p` | `abc` | `02afd1fbe9fefbf67aa0a6288e0d580a118c` |
+| 1796210426 | `/p` | `abd` | `02afd2fbaafe8bf6fba03a688e0d580a118c` |
+| 1796210427 | `/p` | `abc` | `02afd1fbe9fefbf67ab0877846566415118c` |
+
+与 `tools/cs_spec.py` 的规范逐字节对比：
+
+* `[2..9]` = `m1`（`md5(sb2 + "SoulPowerful")`）与 `p1`（`PERM1` 重排 + `bswap32`）交错 —— 一致（`d1 e9 fb 7a` / `fb fe f6 a0`）；
+* `[12..15]` = `md5(sb3 + PERM2重排 + "kG@yGB9")` 前 4 字节 —— 一致（`8e 0d 58 0a`；`ts` 加 1 后变成 `46 56 64 15`）；
+* `[16]` = `aa`（`0x11`）、`[17]` = `counter ^ 0x23`（`0xaf ^ 0x23 = 0x8c`）—— 一致；
+* 只有 `[10..11]`（那 4 个 hex 字符的进程/栈标记）每次调用都不同，与 12.4.2 的"由进程函数字节 + 栈地址数字 + `sub_4DB5A0` 首字符"一致，服务端不可校验。
+
+输入边界也验了：`ts = 0` 时 `h` 返回空串，与 12.4.2 的 `ctx == NULL || ts == 0 → NewStringUTF("")` 吻合。
+
+**结论**：6.44.5 的 `h` 与 12.3/12.4 的 18 字节公式完全一致。因此 12.4.3 的 `[12..15]` 残差只能是 `sb3` 入参问题，与算法实现无关。
+
 ## 12.5 复现工具
 
 `D:\workspace\Soul\tools\collect_crypto.py`（已实现并通过自检）：

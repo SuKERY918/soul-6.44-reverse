@@ -76,3 +76,29 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 `h` 内部会 `FindClass("cn/soulapp/android/soulpower/InfoGather")` 并读静态 byte 字段，
 必须有真实 JavaVM；真机上的 frida 注入被 cENV 反制（见 05 章），所以 6.44.5 的 oracle
 只能靠静态反编译复核，本文档即为复核结果。22 组 oracle（6.44.0）与上述源码逐条一致。
+
+## 5. harness 直接调用 h 的实测（6.44.5）
+
+方法：`tools/native_harness/harness.c` 的 `cs` 模式。镜像 mmap 回 `0x7b5683c000`，
+339 个外部指针按 `imports.txt` 用 `dlsym` 重解析（`rt_table.h`），假 `JNIEnv` 实现
+`FindClass`(0x30)、`GetStaticMethodID`(0x388)、`CallStaticObjectMethodV`(0x398)、
+`GetStaticFieldID`(0x480)、`GetStaticByteField`(0x498)、`NewStringUTF`(0x538)、
+`GetStringUTFChars`(0x548)、`DeleteLocalRef`(0xB8)、`ExceptionCheck`(0x720)、
+`ExceptionClear`(0x88)；`0x51A418` 的进程字节函数改为 cave 桩返回 `0x42`。
+调用形式 `h(env, NULL, ctx, ts, sb3, sb2)`（6 参数，`ctx` 非空）。
+
+| ts | sb3 | sb2 | CS |
+|---|---|---|---|
+| 1796210426 | /p | abc | 02afd1fbe9fefbf67aa0a6288e0d580a118c |
+| 1796210426 | /p | abd | 02afd2fbaafe8bf6fba03a688e0d580a118c |
+| 1796210427 | /p | abc | 02afd1fbe9fefbf67ab0877846566415118c |
+
+与 `tools/cs_spec.py` 逐字节对齐：
+
+* `[2..9]`：m1 = `d1e9fb7a`（sb2=abc）/ `d2aa8bfb`（sb2=abd），p1 = `fbfef6a0`（ts=...fa）/ `b0f6fefb`（ts=...fb），交错一致；
+* `[12..15]`：`8e0d580a`（ts=1796210426）/ `46566415`（ts=1796210427），与 `md5(sb3 + PERM2重排 + "kG@yGB9")` 一致；
+* `[16]` = 0x11（桩值 aa）、`[17]` = 0x8c（counter 0xaf ^ 0x23）；
+* `[10..11]` 每次调用都变（进程/栈标记），服务端不可校验；
+* `ts = 0` 时返回空串，与 `ctx == NULL || ts == 0 -> NewStringUTF("")` 一致。
+
+结论：6.44.5 的 `h` 实现与 12.3/12.4 的 18 字节公式完全一致，12.4.3 的残差只可能来自 sb3 入参。

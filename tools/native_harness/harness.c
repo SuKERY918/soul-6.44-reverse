@@ -12,6 +12,7 @@
 #include <ucontext.h>
 
 #include "got_table.h"
+#include "rt_table.h"
 
 #define BASE 0x7b5683c000UL
 #define IMG_SIZE 0x52c000UL
@@ -40,6 +41,60 @@ static void jni_SetByteArrayRegion(void *env, void *a, long start, long len, con
     (void)env;
     memcpy((unsigned char *)a + start, buf, len);
 }
+static char *last_utf;
+static void *jni_NewStringUTF(void *env, const char *s) {
+    (void)env;
+    size_t n = strlen(s ? s : "");
+    last_utf = (char *)malloc(n + 1);
+    memcpy(last_utf, s ? s : "", n + 1);
+    return last_utf;
+}
+static unsigned short *last_u16;
+static long last_u16_len;
+static void *jni_NewString(void *env, const unsigned short *u, long len) {
+    (void)env;
+    last_u16 = (unsigned short *)malloc((size_t)len * 2 + 2);
+    memcpy(last_u16, u, (size_t)len * 2);
+    last_u16_len = len;
+    return last_u16;
+}
+
+static void *jni_FindClass(void *env, const char *name) {
+    (void)env;
+    fprintf(stderr, "[jni] FindClass(%s)\n", name ? name : "(null)");
+    return (void *)0x1111;
+}
+static void *jni_GetStaticFieldID(void *env, void *cls, const char *name, const char *sig) {
+    (void)env; (void)cls;
+    fprintf(stderr, "[jni] GetStaticFieldID(%s,%s)\n", name ? name : "(null)", sig ? sig : "(null)");
+    return (void *)0x2222;
+}
+static signed char jni_GetStaticByteField(void *env, void *cls, void *fid) {
+    (void)env; (void)cls; (void)fid;
+    fprintf(stderr, "[jni] GetStaticByteField -> 0x11\n");
+    return (signed char)0x11;
+}
+static unsigned char jni_ExceptionCheck(void *env) {
+    (void)env;
+    return 0;
+}
+static void jni_ExceptionClear(void *env) {
+    (void)env;
+}
+static void *jni_GetStaticMethodID(void *env, void *cls, const char *name, const char *sig) {
+    (void)env; (void)cls;
+    fprintf(stderr, "[jni] GetStaticMethodID(%s,%s)\n", name ? name : "(null)", sig ? sig : "(null)");
+    return (void *)0x3333;
+}
+static char sp_value[64] = "1";
+static void *jni_CallStaticObjectMethodV(void *env, void *cls, void *mid, void *va) {
+    (void)env; (void)cls; (void)mid; (void)va;
+    fprintf(stderr, "[jni] CallStaticObjectMethodV -> \"%s\"\n", sp_value);
+    return sp_value;
+}
+static void jni_DeleteLocalRef(void *env, void *o) {
+    (void)env; (void)o;
+}
 
 static void *vtable[512];
 
@@ -56,6 +111,15 @@ static uint32_t enc_bl(uint64_t from, uint64_t to) {
 }
 static void patch32(uint64_t off, uint32_t v) {
     memcpy(img + off, &v, 4);
+}
+static void patch_cs_env(void) {
+    uint64_t cave = (uint64_t)img + CAVE + 0x40;
+    uint32_t code[2];
+    code[0] = 0x52800842u;
+    code[1] = 0xD65F03C0u;
+    memcpy((void *)cave, code, sizeof(code));
+    *(uint64_t *)(img + 0x51A418) = cave;
+    fprintf(stderr, "patched cs process-byte fn 0x51A418 -> cave %llx\n", (unsigned long long)cave);
 }
 static void skip_drimd(void) {
     uint64_t cave = (uint64_t)img + CAVE;
@@ -225,6 +289,17 @@ int main(int argc, char **argv) {
         *(uint64_t *)(img + GOT_TABLE[i].slot) = (uint64_t)s;
     }
     {
+        int rt_fail = 0;
+        for (int i = 0; i < RT_TABLE_LEN; i++) {
+            void *h = open_lib(RT_TABLE[i].lib);
+            if (!h) { rt_fail++; continue; }
+            void *s = dlsym(h, RT_TABLE[i].sym);
+            if (!s) { rt_fail++; continue; }
+            *(uint64_t *)(img + RT_TABLE[i].slot) = (uint64_t)s + RT_TABLE[i].add;
+        }
+        fprintf(stderr, "rt table: %d entries, %d unresolved\n", RT_TABLE_LEN, rt_fail);
+    }
+    {
         static const struct { uint64_t slot; const char *sym; } extra[] = {
             {0x510178, "memchr"}, {0x510180, "memcmp"}, {0x510198, "strlen"},
             {0x5101a8, "memcpy"}, {0x5101c0, "strcmp"}, {0x5102b0, "memset"},
@@ -244,9 +319,53 @@ int main(int argc, char **argv) {
     vtable[0x550 / 8] = (void *)jni_ReleaseStringUTFChars;
     vtable[0x580 / 8] = (void *)jni_NewByteArray;
     vtable[0x680 / 8] = (void *)jni_SetByteArrayRegion;
+    vtable[0x538 / 8] = (void *)jni_NewStringUTF;
+    vtable[0x518 / 8] = (void *)jni_NewString;
+    vtable[0x030 / 8] = (void *)jni_FindClass;
+    vtable[0x088 / 8] = (void *)jni_ExceptionClear;
+    vtable[0x480 / 8] = (void *)jni_GetStaticFieldID;
+    vtable[0x498 / 8] = (void *)jni_GetStaticByteField;
+    vtable[0x720 / 8] = (void *)jni_ExceptionCheck;
+    vtable[0x0B8 / 8] = (void *)jni_DeleteLocalRef;
+    vtable[0x388 / 8] = (void *)jni_GetStaticMethodID;
+    vtable[0x398 / 8] = (void *)jni_CallStaticObjectMethodV;
     void **env = (void **)malloc(sizeof(void *));
     env[0] = vtable;
 
+    if (strcmp(mode, "cs") == 0) {
+        size_t n = 0;
+        char *t = read_file(in, &n);
+        if (!t) die("read cs file");
+        char *l1 = t;
+        char *l2 = strchr(l1, '\n');
+        if (!l2) die("cs file needs 3 lines");
+        *l2++ = 0;
+        char *l3 = strchr(l2, '\n');
+        if (!l3) die("cs file needs 3 lines");
+        *l3++ = 0;
+        size_t l3n = strlen(l3);
+        while (l3n && (l3[l3n - 1] == '\n' || l3[l3n - 1] == '\r')) l3[--l3n] = 0;
+        int ts = atoi(l1);
+        patch_cs_env();
+        void *(*h_fn)(void **, void *, void *, int, const char *, const char *) =
+            (void *(*)(void **, void *, void *, int, const char *, const char *))(img + 0x38515c);
+        void *r = h_fn(env, NULL, (void *)1, ts, l2, l3);
+        fprintf(stderr, "cs ret=%p ts=%d sb3=[%s] sb2=[%s]\n", r, ts, l2, l3);
+        if (!last_utf && !last_u16) die("native returned NULL (no NewString/newStringUTF)");
+        if (last_u16) {
+            fprintf(stderr, "via NewString len=%ld\n", last_u16_len);
+            for (long i = 0; i < last_u16_len; i++) {
+                if (last_u16[i] > 0xff) fprintf(stderr, "[wide %04x]", last_u16[i]);
+                printf("%02x", (unsigned char)(last_u16[i] & 0xff));
+            }
+            printf("\n");
+        } else {
+            fprintf(stderr, "via NewStringUTF\n");
+            for (size_t i = 0; i < strlen(last_utf); i++) printf("%02x", (unsigned char)last_utf[i]);
+            printf("\n");
+        }
+        return 0;
+    }
     if (strcmp(mode, "b64") == 0) {
         unsigned char src[32];
         char out[80];

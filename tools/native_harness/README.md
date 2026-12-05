@@ -40,6 +40,7 @@ adb shell chmod 755 /data/local/tmp/harness
 ./harness in.json gds   # g()，跳过 drmid + smb
 ./harness in.json gd    # g()，跳过 drmid
 ./harness in.json g3    # g()，把 in.json 跑一遍并把 drmid 缓存注入为设备真实值
+./harness cs1.txt cs    # h()，ts/sb3/sb2 三行输入，输出 36 字符 hex 串
 ```
 
 ## 关键约束
@@ -54,9 +55,33 @@ adb shell chmod 755 /data/local/tmp/harness
 
 `imports.txt` 的生成方式：读 `maps.txt` 的模块区间 + 各 so 的 `.dynsym`，把镜像 RW 区（`0x510000-0x515000`）里的 qword 反查成 `lib!symbol+off`。这一步只依赖 dump，不需要注入。
 
-## 已知限制：`SoulPowerful.h` 不能在 harness 里跑
+## `cs` 模式：直接跑 `SoulPowerful.h`
 
-`h`（虚址 `0x38515c`）内部会 `FindClass("cn/soulapp/android/soulpower/InfoGather")`、`GetStaticFieldID`
-读静态 byte 字段 `aa`，再 `NewStringUTF` 返回 36 字符 hex 串，必须有真实 JavaVM。用假 JNIEnv 调用会在
-第二次 `GetStringUTFChars` 处崩溃（`GetStringUTFChars s=0x8080808080808080`）；本仓库因此不提供 `cs` 模式，
-6.44.5 的 cs 复核改为静态反编译，证据见 `evidence/cs-native-6445.txt`。
+最初用假 `JNIEnv` 调 `h` 会在第二次 `GetStringUTFChars` 崩（`s=0x8080808080808080`），根因是 **参数个数/顺序错了**：
+`h` 的签名是 `(JNIEnv*, jclass, jobject ctx, jint ts, jstring sb3, jstring sb2)`，6 个寄存器参数；少传一个 `ctx` 会让 `sb3/sb2` 整体错位。
+
+补齐后，`h` 还会调用这些 JNI 槽位，都必须实现：
+
+| 槽位 | 函数 | 桩行为 |
+|---|---|---|
+| `0x030` | `FindClass` | 返回假 class |
+| `0x388` | `GetStaticMethodID` | 返回假 methodID |
+| `0x398` | `CallStaticObjectMethodV` | 返回 `"1"`（`SoulPowerful.getSoulPowerfulString()` 的值，只影响 `[10..11]` 标记） |
+| `0x480` / `0x498` | `GetStaticFieldID` / `GetStaticByteField` | `InfoGather.aa` 固定 `0x11` |
+| `0x548` / `0x538` / `0x0B8` | `GetStringUTFChars` / `NewStringUTF` / `DeleteLocalRef` | 直接返回/保存 C 串 |
+| `0x720` / `0x088` | `ExceptionCheck` / `ExceptionClear` | 恒 0 / 空操作 |
+
+另外 `0x51A418` 是"进程字节"函数指针（dump 下来是 app 里的地址），要改写成 cave 里的 `mov w0,#0x42; ret`。
+镜像里还有 339 个指向外部库的指针不在 `0x510000` 段内（`libc++` 的 vtable/typeinfo 等），由 `gen_rt.py` 生成的 `rt_table.h` 统一重解析，否则会跳到 app 进程的地址。
+
+运行：
+
+```bash
+# cs 输入文件三行：ts（十进制）、sb3、sb2
+printf '1796210426\n/p\nabc\n' > cs1.txt
+./harness cs1.txt cs
+# -> 02afd1fbe9fefbf67aa0a6288e0d580a118c
+```
+
+`[10..11]`（4 个 hex 字符）与 `[1]` 的 counter 每次调用都可能不同，其余字节与 `tools/cs_spec.py` 完全一致；
+`ts=0` 时返回空串。完整对比见 `docs/12-frida实证与cs结构.md` §12.4.4。
