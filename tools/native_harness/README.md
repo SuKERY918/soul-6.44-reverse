@@ -85,3 +85,18 @@ printf '1796210426\n/p\nabc\n' > cs1.txt
 
 `[10..11]`（4 个 hex 字符）与 `[1]` 的 counter 每次调用都可能不同，其余字节与 `tools/cs_spec.py` 完全一致；
 `ts=0` 时返回空串。完整对比见 `docs/12-frida实证与cs结构.md` §12.4.4。
+
+## 未跑通的入口
+
+`SoulPowerful.k`（`0x383bcc`，`sthor` 签名器，1330 行）可以用同样方式调用：
+
+```c
+void *(*k_fn)(void **, void *, void *, int, const char *, const char *) = img + 0x383bcc;
+k_fn(env, NULL, (void *)1, ts, sb3, sb2);
+```
+
+本机实测会崩在外部模块（`pc=0x799d2b13a0`，`lr` 仍在镜像内）：该函数除了取 `InfoGather`
+字段，还会读 `ro.build.fingerprint`（`0x30bb16`）、拼 `thv3_` 前缀（`0x30a1c0`/`0x3079e5`）、
+调 `sub_396938`(Base64) 与 `sub_391A64`/`sub_38306C`/`sub_383278` 等，需要比 `h` 更多的
+Java 侧上下文；要跑通得继续补 JNI 槽位或补 `rt_table.h` 里未解析的指针。
+
