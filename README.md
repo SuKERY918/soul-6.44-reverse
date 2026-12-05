@@ -15,7 +15,7 @@
 | 采集规模 | `dev` 55 项系统属性、`extra_data` 132 项、`device_info` 88 项、`frigerprint` 91 项、指纹体 15 项 |
 | 采集通道 | `POST https://data-collector.soulapp.cn/api/risk_data/report?sdkv=2.2.46.024`，体 = `gzip(Base64(AES-128-CBC-PKCS5(json)))` |
 | 指纹通道 | `POST https://fingerprint.soulapp.cn/fingerprint/androidUpload?pv=2.0.26.81.18&model=…`，体 = `Base64(AES-128-CBC(PKCS7, key="!n.2q6q6krWF7_WE", iv="6a54475536776e79", json + 四个 native 字段))`，`h` **不是恒等**（见 [13 章](docs/13-指纹体加密.md)） |
-| 主 App 签名 | REST 头 `cs` = `SoulPowerful.h(ctx, ts, sb3, sb2)` 的 18 字节 / 36 hex，**已 18/18 字节复现**（见 [12 章](docs/12-frida实证与cs结构.md)） |
+| 主 App 签名 | REST 头 `cs` = `SoulPowerful.h(ctx, ts, sb3, sb2)` 的 18 字节 / 36 hex；算法由 22/22 oracle 闭合，真机 4 条样本仅 `[12..15]` 因 `sb3` 入参不可得未对上（[12 章](docs/12-frida实证与cs结构.md) 12.4.3） |
 | 采集签名 | 头 `sign` = `Base64(DES-ECB-PKCS5(appid + "-" + ms, key="soulapp1"))` |
 | 密钥 | AES key `L8rFMb79q.-mCZsi` / iv `aTACefKpu2Z-im-i`；DES 明文 `soulapp123!@#`（有效 8 字节 `soulapp1`）；埋点 DES `soulapp123!@#`、CIK `scoiuklapp!@#`、IM `123!@#zaqXSWqwer` / `123zaqwsx` |
 | 封控 | 客户端不做判定：仅按 `loginFailInfo.rejectCode`（10003 封禁 / 10005 跳 H5 / 10006 注销挽留）+ `promptWay`（POPUP / OPEN_URL）展示；HTTP 10100 + `NEED_YD_SILDER` 触发网易易盾滑块 |
@@ -87,7 +87,7 @@ python tools/collect_crypto.py verify
 
 ## 未闭合
 
-`Hi.bth()` 开启后的 `at` 变换（宿主 `libGTNetwork.so`，字符串加密）、`cs` 的 `sb3` 在「抓包与签名之间是否还有改写」（入参构造已在 12.4.1 给出）、`smb` 其余选路分支的设备样本、与真实指纹抓包的对拍、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md)、[12.4.1](docs/12-frida实证与cs结构.md) 与 [13.6](docs/13-指纹体加密.md)。
+`Hi.bth()` 开启后的 `at` 变换（宿主 `libGTNetwork.so`，字符串加密）、`cs` 的真机样本 `[12..15]` 对应的 `sb3` 入参（构造已由 12.4.1 给出，4 条样本的穷举排除见 12.4.3）、`smb` 其余选路分支的设备样本、与真实指纹抓包的对拍、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md)、[12.4.1](docs/12-frida实证与cs结构.md) 与 [13.6](docs/13-指纹体加密.md)。
 
 ## 复现环境
 
