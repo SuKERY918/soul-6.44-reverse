@@ -82,7 +82,7 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 
 **aa 差分**（把 `InfoGather.aa` 置 0/0x11/0x77）：下标 16 原样跟随 aa（`00`/`11`/`77`），下标 17 恒为 `counter ^ 0x23`；再补测 0x80/0xff 时下标 16 变成 `0x77` —— Java `byte` 有符号，负值被 native 回落到 `0x77`（采集完成态）。
 
-**进程盐（重要更正）**：早前把下标 10–11 当成 `f(aa)` 是错的。同一 aa 值在不同进程里得到不同值（本机三轮分别观测到 `00 20`、`33 80`、`33 10`），而同一进程内换任何 aa 都恒定 —— 这与参考项目 6.37 文档里"b10–11 是进程盐、高 nibble 随机、跨进程变化、服务端不可能校验"的结论完全一致，6.44 保留了这个字段。
+**进程盐（重要更正）**：早前把下标 10–11 当成 `f(aa)` 是错的。同一 aa 值在不同进程里得到不同值（本机三轮分别观测到 `00 20`、`33 80`、`33 10`），而同一进程内换任何 aa 都恒定 —— 这与参考项目 6.37 文档里"b10–11 是进程盐、高 nibble 随机、跨进程变化、服务端不可能校验"的结论完全一致，6.44 保留了这个字段。12.4.2 的反编译进一步显示这 4 个 hex 位是「进程相关函数低字节 + 栈地址派生字符 + 校验函数首字符」拼出来的复合标记，按"服务端不校验"处理仍然成立。
 
 **最终布局**
 
@@ -95,6 +95,8 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 [16]     = InfoGather.aa
 [17]     = counter ^ 0x23
 ```
+
+> 下标是"二进制字节"视角；Java 层拿到的 `CS` 是这 18 字节的 **36 字符十六进制串**（见 12.4.2 的返回值说明）。
 
 与 6.37 相比：PERM1、`SEC_A="SoulPowerful"`、`SEC_B="kG@yGB9"`、0x02 魔数、counter 机制、10–11 进程盐全部保留；把 `0x133-counter` 换成了 `counter ^ 0x23`，并且时间从"4 字节数值"变成"8 位 hex 串按 PERM1 重排后两字符一字节"。6.37 文档 `参考项目 docs/06 章` 对 10–11 的定性（进程盐、服务端无法校验）在 6.44 依然成立，本轮一度把它误判成 aa 派生，是靠"同 aa 跨进程取值不同"这一组对照才纠正的。
 
@@ -111,6 +113,30 @@ md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] == cs[12..15]
 参考项目文档里 PERM2 的取值是把 `25387164` 当"索引串"的方式算错的（`[1,4,7,6,2,5,3,0]`），6.37 时代它能拼出前 10 字节、所以一直被当成对的；6.44 用它算 m2 段必然对不上，这也是我前几轮卡在"剩 4 字节"的根因。
 
 **真机样本的残差**：用同一算法回算真机 `at=1a2367c010e` 那条，前 11 字节完全一致（含进程盐 `11 17`），仅 12–15 不符 —— 说明 `uy/f` 传给 native 的 `sb3` 并不是最终 URL 的 path（拦截器在同一步注入了 `bi`/`bik` 等 query，或 sb3 带 `?` 与排序后的空串）。算法本身已闭合，残差只在"入参 sb3 的构造时机"，需 hook `SoulPowerful.l/h` 的入参才能逐字节对齐。
+
+### 12.4.1 6.44.5 的入参构造（源码级，残差已可解释）
+
+6.44.5 里 `cs` 的调用链在 Java 侧就能读全，不必 hook：
+
+* `cn.soulapp.android.net.utils.k.b(Context, ua, url, tsMs)`（即 6.44.0 的 `SignUtils`）与拦截器 `jy.f`（即 `ParamsInterceptor`）是同一套逻辑的两个副本。
+* **`at`**：`jy.f.e(ms)` = `Hi.a()` 非空且 `SConfiger.getBoolean(Hi.a(), true)` 时取 `Hi.bth(ms, iy.t.f235944h)`，否则 `Long.toHexString(ms)`。
+* **`ts`（传给 native）**：`(int)(Long.parseLong(at, 16) / 1000)` —— 由**已写入的 `at` header** 反解，不是 `ms/1000`。
+* **`sb2`**：header 名 `{tk,di,sdi,aid,av,at,User-Agent}` 排序后，取**非空值**按序直接拼接（`Arrays.sort` 对 7 个字符串）。
+* **`sb3`**：签名时刻请求的 `path`，若 query 非空再拼 `?` + 按名排序的 `k=v&...`；query 值取 `HttpUrl.E(i)`（已编码），若 body 是 `FormBody` 则 `URLDecoder.decode` 后并入同一张表。
+* 顺序很关键：`intercept` 先 `a()` 注入 `bi/bik`（必要时 `use_policy_page_id`），再 `d()` **重排并重写 URL 的 query**，最后 `b()` 才计算 `sb2/sb3` 并签名 —— 因此签名用的 `sb3` 永远是被规范化**之后**的 query。
+* 真机残差的成因由此确定：抓包看到的 URL 是最终 URL，而 `cs` 里的 `sb3` 是"规范化后、后续拦截器（如 `sthor`/其他）再改之前"的那一版；只要抓包与签名之间还有 query 注入，就会差。
+
+### 12.4.2 6.44.5 native 段复核（`sub_38515C` = `SoulPowerful.h`）
+
+对已 dump 的 `libsoulpower.so` 解密镜像在 IDA 里反编译 `0x38515c`（406 行），逐条对上上文布局：
+
+* 入参：`(JNIEnv*, jclass, jobject ctx, jint ts, jstring sb3, jstring sb2)`；`ctx == NULL` 或 `ts == 0` 直接返回空串，`sb3 == NULL` 返回 NULL。
+* `v76[0]=0x02`、`BYTE1(v76[0])=*(BYTE*)off_50F6A0`（counter）—— 即 `[0]=0x02`、`[1]=counter`。
+* `sprintf("%08x", ts)` 后按 `PERM1`（`0x518B70 → 0x31317c` 的 `"42765183"`）重排，`strtoul(...,0,16)` 再 `bswap32` → 4 字节 `p1`；`md5(sb2 + "SoulPowerful")` 取前 4 字节 `m1`，交错写入 `[2..9]`：`m1[0],p1[0],m1[1],p1[1],m1[2],p1[2],m1[3],p1[3]`。
+* `PERM2`（`0x518B78 → 0x3030e3` 的 `"25387164"`）同样重排后 `strtoul`/`bswap32`，`hex()` 回 8 字符，拼在 `sb3` 之后再加 `"kG@yGB9"`，`md5` 取前 4 字节 → `[12..15]`。
+* `[16]` = `GetStaticByteField(FindClass("cn/soulapp/android/soulpower/InfoGather"), "aa")`；`[17]` = `counter ^ 0x23`。
+* `[10..11]` 不是简单随机：`h` 把前 16 字节 `hex()` 成 32 字符后，**回写第 20–23 字符**（即二进制 `[10..11]` 的 4 个 hex 位），来源是 `MEMORY[0x51A418]()` 的低字节 hex（2 字符）、一个由栈地址参与计算的字符、以及 `sub_4DB5A0(...)` 结果 hex 的首字符。这解释了"同进程内换 aa 恒定、跨进程随机"的表象：它其实是一段与进程/请求相关的 4 字符标记，服务端无法校验，按 12.3 的"进程盐"处理即可。
+* 返回值：`sub_38D3BC(env, buf)` → `NewStringUTF`，所以 Java 侧拿到的 `CS` 是**36 字符的十六进制字符串**（18 字节的 hex 表示），不是 18 字节原始二进制。这也是为什么日志里看到的 `cs` 全都是 `0-9a-f`。
 
 ## 12.5 复现工具
 
@@ -130,3 +156,4 @@ md5( sb3 + perm2(hex8(ts)) + "kG@yGB9" )[:4] == cs[12..15]
 | `evidence/collect-crypto-vectors.txt` | AES/DES 两组加解密向量 |
 | `evidence/cs-formula.txt` | 22 组 oracle 与最终 18 字节公式（`tools/verify_cs_oracle.py` 可复跑） |
 | `evidence/soulcrypt-h-vectors.txt` | 指纹体 `SoulCrypt.h` 的三条真机向量（13 章） |
+| `evidence/cs-native-6445.txt` | 6.44.5 `sub_38515C` 反编译证据与 `jy/f`、`k` 的入参构造（12.4.1/12.4.2） |

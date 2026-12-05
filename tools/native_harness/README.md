@@ -53,3 +53,10 @@ adb shell chmod 755 /data/local/tmp/harness
 ## imports.txt
 
 `imports.txt` 的生成方式：读 `maps.txt` 的模块区间 + 各 so 的 `.dynsym`，把镜像 RW 区（`0x510000-0x515000`）里的 qword 反查成 `lib!symbol+off`。这一步只依赖 dump，不需要注入。
+
+## 已知限制：`SoulPowerful.h` 不能在 harness 里跑
+
+`h`（虚址 `0x38515c`）内部会 `FindClass("cn/soulapp/android/soulpower/InfoGather")`、`GetStaticFieldID`
+读静态 byte 字段 `aa`，再 `NewStringUTF` 返回 36 字符 hex 串，必须有真实 JavaVM。用假 JNIEnv 调用会在
+第二次 `GetStringUTFChars` 处崩溃（`GetStringUTFChars s=0x8080808080808080`）；本仓库因此不提供 `cs` 模式，
+6.44.5 的 cs 复核改为静态反编译，证据见 `evidence/cs-native-6445.txt`。

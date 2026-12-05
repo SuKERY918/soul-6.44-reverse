@@ -1,0 +1,78 @@
+# 6.44.5 cs 入参与 native 布局的证据
+
+采集对象：真机 OnePlus PLQ110 / Android 17，Soul 6.44.5（versionCode 26112404），
+`libsoulpower.so` 2,309,736 B，进程 pid 24298，基址 `0x7b5683c000`。
+
+反编译对象不是磁盘上的 `.so`（Virbox 加密），而是运行期解密后的镜像：
+`/proc/24298/mem` 按 `dd bs=4096 skip=<虚拟地址/4096>` 落盘后按虚址拼成
+`0x52c000` 字节的 `soulpower_full.bin`，再用 `mkelf.py` 包装成 IDA 可读的
+`ET_DYN`（entry `0x18aa90`，2 个 PT_LOAD），并把「`bl` 紧邻下一函数序言」的
+433 处粘连改写成 `b`（`patch_bl_to_b.py`）。
+
+## 1. Java 侧入参（6.44.5）
+
+`cn/soulapp/android/net/utils/k.java`（= SignUtils）与 `jy/f.java`（= ParamsInterceptor）
+是同逻辑的两个副本，`f.b(...)` 的等价代码：
+
+```java
+String[] strArr = {"tk", "di", "sdi", "aid", "av", "at", "User-Agent"};
+Arrays.sort(strArr);
+StringBuilder sb2 = new StringBuilder();
+for (String s : strArr) if (!TextUtils.isEmpty(req.header(s))) sb2.append(req.header(s));
+
+StringBuilder sb3 = new StringBuilder(req.url().h());      // path
+// query 名按 String.CASE_INSENSITIVE_ORDER 排序，值取 HttpUrl.E(i)，FormBody 的值先 URLDecoder.decode
+sb3.append("?").append(sortedPairs);
+
+String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toString(), sb2.toString());
+```
+
+* `at` 由 `jy.f.e(ms)` 生成：`Hi.a()` 非空且 `SConfiger.getBoolean(Hi.a(), true)` 为真时取
+  `Hi.bth(ms, iy.t.f235944h)`（native，宿主库 `libGTNetwork.so`，字符串加密，未拆），
+  否则 `Long.toHexString(ms)`。
+* 签名用的 `ts` 来自 `at` 反解（`parseLong(at,16)/1000`），不是 `ms/1000`。
+* 调用顺序：`a()` 注入 query `bi`/`bik`（必要时 `use_policy_page_id`）→ `d()` 按名排序并
+  **重写 URL 的 query** → `b()` 计算 `sb2`/`sb3` 并签名。因此 `cs` 里的 `sb3` 是规范化
+  之后的版本；抓包看到的最终 URL 若在那之后又被改写，就会出现「前 11 字节一致、12–15 不符」的残差。
+* `CS` 写入 header 后，同一函数还会在 `sthor` 开关打开时用 `SoulPowerful.i(...)` 再签一次
+  （`SoulPowerful.k` 的真身）。
+
+## 2. native 侧 `sub_38515C`（= `SoulPowerful.h`，虚址 `0x38515c`）
+
+签名（AArch64，`(JNIEnv*, jclass, jobject ctx, jint ts, jstring sb3, jstring sb2)`）：
+
+* `ctx == NULL` 或 `ts == 0` → `NewStringUTF("")`；`sb3 == NULL` → 返回 NULL。
+* `v76[0] = 0x02`，`BYTE1(v76[0]) = *(BYTE*)off_50F6A0`（counter）。
+* `sub_4DB440(&s, "%08x", ts)` → 8 字符串；按 `PERM1` 取字符（`*(0x518B70)` 指向表，
+  镜像 `0x31317c` 处为 `"42765183"`），`strtoul(s,0,16)` 后 `bswap32` → `p1`。
+* `md5(sb2 + "SoulPowerful")` 取前 4 字节 `m1`，与 `p1` 交错写 `[2..9]`。
+* `PERM2`（`*(0x518B78)`，镜像 `0x3030e3` 处为 `"25387164"`）同样处理，`hex()` 回 8 字符，
+  拼 `sb3 + perm2hex + "kG@yGB9"`（`0x30c95f` 处为该常量）后 `md5` 取前 4 字节 → `[12..15]`。
+* `[16]` = `GetStaticByteField(FindClass("cn/soulapp/android/soulpower/InfoGather"), "aa")`
+  （类名常量 `0x30f546`，字段名 `0x306b85`，签名 `0x304138`）；`[17] = counter ^ 0x23`。
+* 前 16 字节 `hex()` 成 32 字符后回写第 20–23 个字符（即二进制 `[10..11]` 的 4 个 hex 位）：
+  - 2 字符来自 `MEMORY[0x51A418]()` 返回值的 `hex()`；
+  - 1 字符来自一段以栈地址为输入的十进制串的第 3 位；
+  - 1 字符来自 `sub_4DB5A0(...)`（thunk → `0x5102E8` → 镜像 `0x381848`）返回值的 `hex()` 首位。
+  这段与进程/请求相关，同一进程内换 aa 不变，即 12.3 观测到的「进程盐」。
+* 返回：`sub_38D3BC(env, buf)` → `NewStringUTF`，所以 `CS` 是 18 字节的 **36 字符 hex 串**。
+
+## 3. 校验过的常量地址
+
+| 虚址 | 内容 |
+|---|---|
+| `0x31317c` | `42765183`（PERM1 索引串） |
+| `0x3030e3` | `25387164`（PERM2 索引串） |
+| `0x30c95f` | `kG@yGB9` |
+| `0x30f546` | `cn/soulapp/android/soulpower/InfoGather` |
+| `0x306b85` | `aa` |
+| `0x304138` | `B` |
+| `0x305130` | `!n.2q6q6krWF7_WE`（指纹体密钥） |
+| `0x303183` | `jTGU6wnygEH*h83u`（指纹体 IV 源） |
+| `0x31af89` | 空串（`\0`） |
+
+## 4. 未能动态对拍的原因
+
+`h` 内部会 `FindClass("cn/soulapp/android/soulpower/InfoGather")` 并读静态 byte 字段，
+必须有真实 JavaVM；真机上的 frida 注入被 cENV 反制（见 05 章），所以 6.44.5 的 oracle
+只能靠静态反编译复核，本文档即为复核结果。22 组 oracle（6.44.0）与上述源码逐条一致。

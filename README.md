@@ -87,7 +87,7 @@ python tools/collect_crypto.py verify
 
 ## 未闭合
 
-`Hi.bth()` 开启后的 `at` 变换、真机 `sb4` 入参时机（算法已闭合）、`smb` 其余选路分支的设备样本、与真实指纹抓包的对拍、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md) 与 [13.6](docs/13-指纹体加密.md)。
+`Hi.bth()` 开启后的 `at` 变换（宿主 `libGTNetwork.so`，字符串加密）、`cs` 的 `sb3` 在「抓包与签名之间是否还有改写」（入参构造已在 12.4.1 给出）、`smb` 其余选路分支的设备样本、与真实指纹抓包的对拍、申诉 `linkGet` 报文、Virbox/VMP 内部实现。详见 [07](docs/07-附录-索引.md)、[12.4.1](docs/12-frida实证与cs结构.md) 与 [13.6](docs/13-指纹体加密.md)。
 
 ## 复现环境
 
