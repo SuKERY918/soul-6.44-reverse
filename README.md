@@ -73,6 +73,7 @@ sb3    = path + "?" + 按 key 排序的 k=v&…（值已 URL 解码）
 | [12 Frida 实证与 cs 结构](docs/12-frida实证与cs结构.md) | AES/DES 逐字节验证、`cs` 预言机差分、18/18 最终解与 PERM2 更正 |
 | [13 指纹体加密](docs/13-指纹体加密.md) | `SoulCrypt.h/g` 反编译、四个 native 字段、AES key/iv、真机 harness 端到端复算 |
 | [14 6.44.5 类映射与再锚定](docs/14-6.44.5类映射与再锚定.md) | 6.44.0→6.44.5 的类名对照、按行为找类的命令、native 侧一致性 |
+| [15 设备环境检测与采集面矩阵](docs/15-设备环境检测与采集面矩阵.md) | 检测入口/结果字段/Manifest/三方 SDK 四张矩阵、`nib` 与 `is_have_hm` 语义更正、缺口优先级 |
 | [附录 A 字段明细](docs/appendix-A-fields.md) | 408 条 `put(key, expr)` 原始清单与常量解析 |
 
 ## 工具
