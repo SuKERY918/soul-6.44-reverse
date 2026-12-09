@@ -10,3 +10,8 @@ __pycache__/
 
 # samples/ 下的 APK 走 Git LFS 入库，其余 APK 仍忽略
 !samples/*.apk
+
+# 本地工作区：内存镜像、截图、jadx 反编译产物
+_work/
+jadx_src/
+*.xz
