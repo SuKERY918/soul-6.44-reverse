@@ -51,6 +51,8 @@ LINES_RE = re.compile(r"(?<![\d.])(\d{2,6})\s*行(?!\s*号)")
 SKIP_MARK = "check_anchors: skip"
 HIST_BEFORE = ("原", "原为", "旧值", "旧锚", "旧版", "旧文档", "早期", "基线为", "基线", "6.44")
 HIST_AFTER = ("→", "⇒", "->", "=>", "更正为", "改为", "更新为", "改成", "修正为")
+PAIR_STOP = {"get", "put", "set", "add", "new", "run", "call", "if", "for", "while", "return",
+             "equals", "toString", "hashCode", "arg", "ctx", "java", "android"}
 
 
 class Source:
@@ -250,6 +252,31 @@ def check_semantic(line, span_start, rel, l1, l2, src, doc, no, anchor, text):
             "candidates": [], "text": text}
 
 
+def check_pair(line, span_end, rel, l1, l2, src, doc, no, anchor, text):
+    """锚点紧跟 `Cls.method(` 时，要求该行确含 `method(`——比全行标识符启发式精确得多。"""
+    tail = line[span_end:span_end + 28]
+    if tail[:1] == "`":
+        tail = tail[1:]
+    m = SPAN_RE.search(tail)
+    if not m:
+        return None
+    if not re.fullmatch(r"[\s的：:,，]*", tail[:m.start()]):
+        return None
+    body = m.group(1).strip()
+    cm = re.match(r"^(?:[A-Za-z_$][\w$]*\.)*([A-Za-z_$][\w$]*)\s*\(", body)
+    if not cm:
+        return None
+    method = cm.group(1)
+    if len(method) < 2 or method in PAIR_STOP:
+        return None
+    lines = src.lines(rel)
+    window = "\n".join(lines[max(0, l1 - 1):min(len(lines), l2)])
+    if f"{method}(" in window:
+        return None
+    return {"doc": doc, "line": no, "anchor": anchor, "kind": "PAIR",
+            "detail": f"{rel}:{l1} 未出现文档声明的调用 {method}(", "candidates": [], "text": text}
+
+
 def ref_token(token, src):
     """把反引号里的一个 token 解析成 ('class', name, method, l1, l2) 或 ('path', ref)。"""
     t = token.strip()
@@ -310,8 +337,9 @@ def check_line(doc, no, anchor, rel, l1, l2, src, checks, problems, stats, how="
     return True
 
 
-def scan_doc(path, src, checks, problems, claims, stats, id_warns=None):
+def scan_doc(path, src, checks, problems, claims, stats, id_warns=None, pair_warns=None):
     id_warns = id_warns if id_warns is not None else []
+    pair_warns = pair_warns if pair_warns is not None else []
     text = path.read_text(encoding="utf-8", errors="replace").splitlines()
     doc = os.path.relpath(path, ROOT).replace("\\", "/")
     if any(SKIP_MARK in ln for ln in text[:6]):
@@ -384,6 +412,9 @@ def scan_doc(path, src, checks, problems, claims, stats, id_warns=None):
                     w = check_semantic(line, m.start(), rel, l1, l2, src, doc, no, m.group(0), stripped[:120])
                     if w:
                         id_warns.append(w)
+                    w = check_pair(line, m.end(), rel, l1, l2, src, doc, no, m.group(0), stripped[:120])
+                    if w:
+                        pair_warns.append(w)
             elif kind == "short":
                 m = payload
                 stats["shorts"] += 1
@@ -413,6 +444,9 @@ def scan_doc(path, src, checks, problems, claims, stats, id_warns=None):
                     w = check_semantic(line, m.start(), rel, l1, l2, src, doc, no, m.group(0), stripped[:120])
                     if w:
                         id_warns.append(w)
+                    w = check_pair(line, m.end(), rel, l1, l2, src, doc, no, m.group(0), stripped[:120])
+                    if w:
+                        pair_warns.append(w)
             else:
                 m, tok, raw = payload
                 if tok[0] == "class":
@@ -507,6 +541,8 @@ def main():
     ap.add_argument("--show-text", action="store_true", help="异常行附文档原文片段")
     ap.add_argument("--no-semantic", action="store_true", help="SEMANTIC 仅告警，不影响退出码")
     ap.add_argument("--ids", action="store_true", help="额外用同行标识符核对锚点内容（告警）")
+    ap.add_argument("--strict-pairs", action="store_true",
+                    help="把「锚点紧跟 Cls.method( 但该行无此调用」的 PAIR 告警升级为失败")
     args = ap.parse_args()
 
     src_dir = pick_src(args.src)
@@ -518,18 +554,21 @@ def main():
         print(f"[check_anchors] {src_dir} 下没有 .java 文件，跳过", file=sys.stderr)
         return 2
 
-    checks, problems, claims, id_warns = [], [], [], []
+    checks, problems, claims, id_warns, pair_warns = [], [], [], [], []
     stats = {"anchors": 0, "shorts": 0, "method_refs": 0, "map_refs": 0, "checked": 0,
              "line_claims": 0, "historical": 0, "skipped_docs": 0, "semantic_fail": 0}
     for path in iter_docs(include_analysis=not args.no_analysis, only=args.only,
                           docs_dirs=args.docs_dir):
-        scan_doc(path, src, checks, problems, claims, stats, id_warns if args.ids else None)
+        scan_doc(path, src, checks, problems, claims, stats, id_warns if args.ids else None, pair_warns)
     if args.no_lines:
         claims = []
     warns = []
     if args.no_semantic:
         warns = [p for p in problems if p["kind"] == "SEMANTIC"]
         problems = [p for p in problems if p["kind"] != "SEMANTIC"]
+    if args.strict_pairs:
+        problems.extend(pair_warns)
+        pair_warns = []
 
     if args.dump:
         want = args.dump.replace("\\", "/")
@@ -547,7 +586,8 @@ def main():
         print(json.dumps({
             "src": rel_src, "java_files": src.total, "stats": stats,
             "anchors_ok": len(checks), "checks": checks, "problems": problems,
-            "warnings": warns + id_warns, "lines_claims": claims,
+            "warnings": warns + pair_warns + id_warns, "pair_warnings": pair_warns,
+            "lines_claims": claims,
         }, ensure_ascii=False, indent=2))
     else:
         print(f"[check_anchors] src = {rel_src}（{src.total} 个 .java）")
@@ -564,6 +604,8 @@ def main():
             print(f"  ... 另有 {len(problems) - args.max_show} 条锚点异常未显示")
         for w in warns:
             print(f"  WARN {w['doc']}:{w['line']}  {w['anchor']}  [SEMANTIC] {w['detail']}")
+        for w in pair_warns:
+            print(f"  WARN {w['doc']}:{w['line']}  {w['anchor']}  [PAIR] {w['detail']}  | {w['text']}")
         for w in id_warns:
             print(f"  WARN {w['doc']}:{w['line']}  {w['anchor']}  [IDS] {w['detail']}  | {w['text']}")
         for c in claims:

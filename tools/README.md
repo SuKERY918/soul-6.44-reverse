@@ -52,9 +52,10 @@ python tools/check_anchors.py --json          # 机器可读：checks/problems/w
 判定口径：区间端点必须存在且非空行；`原`/`基线为`/`旧文档`/`6.44.x`/`→`/`改为` 等标记后的旧值按历史值跳过；
 全文首 6 行含 `check_anchors: skip` 的文档整篇跳过（用于锚点仍基于旧树的勘误记录）。
 同名类多份时按「文档行是否写了全路径 → 行号是否落在文件内 → 上下文栈」排序，并列才报 ambiguous。
+锚点后紧跟 `` `Cls.method(` `` 时还会核对目标行确有该调用（`PAIR` 告警，`--strict-pairs` 升级为失败）。
 
-解析规则本身有夹具回归：`tests/anchors/` 是一棵假源码树 + 两组文档（合法锚点、越界/空行/同名类/行数声明/skip），
-`python tools/test_check_anchors.py` 用 `--src tests/anchors/sources --docs-dir tests/anchors/good/docs` 断言 14 项，
+解析规则本身有夹具回归：`tests/anchors/` 是一棵假源码树 + 两组文档（合法锚点、越界/空行/同名类/行数声明/skip/PAIR 不符），
+`python tools/test_check_anchors.py` 用 `--src tests/anchors/sources --docs-dir tests/anchors/good/docs` 断言 20 项，
 不依赖 jadx 树与 APK；`--docs-dir` 就是为此加的（默认仍扫仓库根 README + `docs/` + `analysis/`）。
 `.github/workflows/selftest.yml` 在 push/PR 上跑离线自检；手动触发时额外拉 LFS 样本、下载 jadx 1.5.6
 反编译（按 LFS OID 缓存 `_work/jadx`）并跑全量锚点对账。
