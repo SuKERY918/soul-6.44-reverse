@@ -527,6 +527,20 @@ def pick_src(arg):
     return None
 
 
+def tree_args_warning(src_dir):
+    mf = src_dir.parent / "build.json"
+    if not mf.is_file():
+        return ""
+    try:
+        info = json.loads(mf.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    if "--no-imports" not in info.get("args", []):
+        return (f"{mf.name} 的 args 缺 --no-imports，行号口径与 docs/ 不一致"
+                "（用 tools/jadx_build.py 重建）")
+    return ""
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", help="jadx 树 sources 目录")
@@ -553,6 +567,9 @@ def main():
     if not src.total:
         print(f"[check_anchors] {src_dir} 下没有 .java 文件，跳过", file=sys.stderr)
         return 2
+    warn = tree_args_warning(src_dir)
+    if warn:
+        print(f"[check_anchors] 警告: {warn}", file=sys.stderr)
 
     checks, problems, claims, id_warns, pair_warns = [], [], [], [], []
     stats = {"anchors": 0, "shorts": 0, "method_refs": 0, "map_refs": 0, "checked": 0,

@@ -54,6 +54,8 @@ python tools/check_anchors.py --json          # 机器可读：checks/problems/w
 全文首 6 行含 `check_anchors: skip` 的文档整篇跳过（用于锚点仍基于旧树的勘误记录）。
 同名类多份时按「文档行是否写了全路径 → 行号是否落在文件内 → 上下文栈」排序，并列才报 ambiguous。
 锚点后紧跟 `` `Cls.method(` `` 时还会核对目标行确有该调用（`PAIR` 告警，`--strict-pairs` 升级为失败）。
+树旁存在 `build.json` 且其 `args` 缺 `--no-imports` 时，先告警「行号口径与 `docs/` 不一致」，
+提示用 `tools/jadx_build.py` 重建，避免静默错位。
 
 解析规则本身有夹具回归：`tests/anchors/` 是一棵假源码树 + 两组文档（合法锚点、越界/空行/同名类/行数声明/skip/PAIR 不符），
 `python tools/test_check_anchors.py` 用 `--src tests/anchors/sources --docs-dir tests/anchors/good/docs` 断言 20 项，
