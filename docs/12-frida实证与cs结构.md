@@ -162,24 +162,29 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
   - harness 的 `a6 28`/`3a 68`/`87 78` 是 harness 缺陷：镜像 `0x51A418` GOT 未重定位（=0）→ `cbz x8` 跳过 `blr` → `w0` 保留 `strtol(var_A8)` 结果（0–999）。故 harness 数据不能反推真机语义。
 * 返回值：`sub_38D3BC(env, buf)` → `NewStringUTF`，所以 Java 侧拿到的 `CS` 是**36 字符的十六进制字符串**（18 字节的 hex 表示），不是 18 字节原始二进制。这也是为什么日志里看到的 `cs` 全都是 `0-9a-f`。
 
-### 12.4.3 真机 4 条样本的残差（已定界，未闭合）
+### 12.4.3 真机 6.44.5 抓包实测（phone 18/18 闭合）
 
-> 复现状态：UNVERIFIED（4 条样本的 Q/sb3 入参不可得；原始排除脚本未入库）
+> 复现状态：已实测。2026-12-10 在 PLQ110（Android 17 / KernelSU）抓得 `api-account.soulapp.cn` 三条请求，完整输入与 `cs` 见 `evidence/cs-native-6445.txt` §8，校验脚本 `tools/verify_cs_native_6445.py`。
 
-用 10.4 抓到的完整请求头构造 `sb2` 复算样本 01（`at=1a2367c010e`）：`m1 = cb ae 91 97`、`p1 = fb fe f6 a0`；`[1] = 0xaf`、`[10..11] = 11 17`、`[16] = 0x11`、`[17] = 0x8c` 均为观测/注入值。
-与真机 `02afcbfbaefe91f697a011174593257b118c` 相比，`[0]`、`[2..9]`、`[16]`、`[17]` 一致，`[12..15] = 45 93 25 7b` 未闭合。
+抓包方法见 23.10：mitmproxy 经 `adb reverse` 作系统代理。关键障碍是 App 的 mount namespace 在开机时已把
+`/apex/com.android.conscrypt/cacerts` bind 到随后被删除的源 inode（mountinfo 显示 `//deleted`），Conscrypt
+因此读不到 CA；修复是对 App 进程 `nsenter -t <pid> -m -- umount` 后重新 bind，再触发请求。
 
-对 `[12..15]` 做了四轮排除（原始脚本未入库，工作区已无 `work/` 目录）：
+三条样本逐字节比对（`H` 按 `k.java:34-42` 排序：`User-Agent,aid,at,av,di,sdi`，`tk` 空跳过；
+`Q` = path + `?` + 解码后按 key 排序的 query）：
 
-1. `sb3` 取抓到的 path `/api/v1/preAppUpgrade/bundlePatches` 及其 `…?`、`…/`、去掉前导 `/`、带 host 的写法 —— 全不匹配；
-2. 从 jadx 源码抽 **2295 条** `/…` 路径字面量 × `{"", "?", "/"}` 后缀 —— 0 命中；
-3. 把 `ts` 在 `at/1000` ± 20 s 内浮动（含把毫秒直接当 `ts`）—— 0 命中；
-4. 样本 01 与 02（相隔 120 ms、同一次启动）用同一条 `sb3` 做联合约束（8 字节）—— 0 命中。
+| 请求 | 结果 |
+|---|---|
+| `/v2/account/phoneRegistered` | **18/18 一致**：`[2..9]=m1\|p1`、`[10..11]=77 57`、`[12..15]=m2`、`[16]=0x77`、`[17]=0x8c` |
+| `/zzt/get/mobile` | `[2..9]`、`[10..11]`、`[16]`、`[17]` 一致；`[12..15]` 实测 `fbce0f74` vs 计算 `6f85abbf` |
+| `/v7/account/login` | 同上；`[12..15]` 实测 `e0503be1` vs 计算 `e0bbbec9` |
 
-结论：这 4 条样本的 `sb3` 不是纯 path，必然带了抓包未记录的内容（最可能是运行期 query，如 `?bik=…&bi=…`），
-或者样本里 `at` 与 `cs` 的配对来自不同请求。**6.44.5 反编译（12.4.2）+ harness 直调（12.4.4）已证明公式**；
-6.44.0 这 4 条样本的 `[12..15]` 残差原因是 `Q`（sb3）不可得或版本差异，不能据此否定公式，也不得再宣称"18/18 完全一致"。
-闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），或补抓一条带完整 query 的请求行与同一条请求的 `cs`。**MITM 补抓与 uprobe 两条路都已试并失败**（2026-12-10）：系统 CA 装入 `/system/etc/security/cacerts` 与 `/apex/com.android.conscrypt/cacerts`（`c8750f0d.0`）后 `curl` 经 mitmproxy 验证通过，Soul 全部域名仍 `tlsv1 alert unknown ca`——TLS 校验不走系统 TrustManager；内核 uprobe 通道可用（`uprobe_events` 可写）但 `h`（0x38515C）落在磁盘 so 的 bss 区（`filesz=0x204270` 之外，运行时由 Virbox 解密填充），按文件 offset 挂不上。剩余路径只有 kpm 级内核模块配合内存扫描，或逆向 App 自管 TrustManager。
+`phoneRegistered` 的 18/18 是 12.3 布局、12.4.2 native 实现与 `tools/cs_spec.py` 三者一致的全字节证据。
+`zzt`/`login` 与 `phoneRegistered` 同走 `k.b`，但 `[12..15]` 无法用抓到的 URL 复算（已排除 ts ±30s、
+`bi` 编码变体、去 `area/phone`、无 query、加 host、不排序、原始编码直接追加），**这两条的 `[12..15]` 仍 UNVERIFIED**。
+
+历史：6.44.0 的 4 条样本（10.4）当时 `[12..15]` 未闭合，原因同为 `Q` 不可得；6.44.5 抓包已证明公式成立，
+6.44.0 样本不再作为反例。
 
 ### 12.4.4 6.44.5 native 实测（harness 直接调用 `h`）
 
@@ -219,6 +224,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 | `tools/verify_cs_oracle.py` | `python tools/verify_cs_oracle.py [--oracle evidence/cs-oracle.json] [--counter … --salt … --aa …]` | 断言 22 组 6.44.0 oracle 的 12 个可预测字节，失败非零退出 |
 | `tools/cs_oracle_from_evidence.py` | `python tools/cs_oracle_from_evidence.py [cs-oracle.txt] [cs-oracle.json]` | 由原始文本重建 oracle JSON |
 | `tools/verify_cs_device.py` | `python tools/verify_cs_device.py [--allow-known-residual]` | 6.44.0 真机 4 条样本逐字节比对；mismatch 默认非零退出，`--allow-known-residual` 只容忍未闭合的 `[12..15]` |
+| `tools/verify_cs_native_6445.py` | `python tools/verify_cs_native_6445.py` | 6.44.5 真机 3 条 cs 样本逐字节比对；`phoneRegistered` 必须 18/18，`zzt`/`login` 核心字节一致、`[12..15]` 计残差 |
 | `tools/soulcrypt_fp.py` | `selftest` / `decrypt` / `build` | 13 章指纹体 |
 
 历史命令里的 `work/`、`dyn/` 等原始分析目录未入库，按本表复跑即可。
@@ -234,7 +240,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 | `evidence/cs-formula.txt` | 22 组 oracle 与最终公式（可复算 12 字节；`tools/verify_cs_oracle.py` 可复跑） |
 | `evidence/cs-samples.txt` | 6.44.0 真机 4 条样本（`at`/`cs`/字节，含 aa 0x11→0x77 的 `[10]==[16]` 对照） |
 | `evidence/soulcrypt-h-vectors.txt` | 指纹体 `SoulCrypt.h` 的三条真机向量（13 章） |
-| `evidence/cs-native-6445.txt` | 6.44.5 `sub_38515C` 反编译证据与 `jy/f`、`k` 的入参构造（12.4.1/12.4.2） |
+| `evidence/cs-native-6445.txt` | 6.44.5 `sub_38515C` 反编译证据、`jy/f`/`k` 入参构造（12.4.1/12.4.2）；§8 为 2026-12-10 真机抓包的三条 cs 与 headers |
 
 `dyn/collect_ct.bin`、`dyn/collect_body.bin` 等原始抓包制品未入库，相关结论见 12.2.1 的 UNVERIFIED 标记。
 
@@ -249,3 +255,4 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 7. §12.4.4：补 harness 二进制与解密镜像未入库标记；`p1` 改为直接映射（非前缀/后缀关系）；`[10..11]` 标 UNVERIFIED。
 8. §12.5：工具清单按仓库实际 `tools/` 重列（collect_crypto / cs_spec / verify_cs_oracle / cs_oracle_from_evidence / verify_cs_device / soulcrypt_fp），删除失效的绝对路径。
 9. §12.6：`cs-oracle.json`/`cs-formula.txt` 描述改为只断言 12 字节；补 `cs-samples.txt`；注明 dyn 制品未入库。
+10. §12.4.3：改为 6.44.5 真机抓包实测——`phoneRegistered` 18/18 全字节闭合，`zzt`/`login` 仅 `[12..15]` 残差；新增 `tools/verify_cs_native_6445.py` 与 `evidence/cs-native-6445.txt` §8；撤回「MITM 与 uprobe 两条路都已失败」的表述（MITM 已通，取决于 mount namespace 修复）。

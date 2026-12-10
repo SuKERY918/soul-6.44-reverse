@@ -205,3 +205,38 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 | `[12..15]` | `Q`(=`k.b` 的 sb3) + PERM2(hex8) + `"kG@yGB9"` → `md5()[:4]` = m2 |
 | `[16]` | `InfoGather.aa` 静态字节（见 §7.3） |
 | `[17]` | counter ^ 0x23 |
+
+### 8. 真机 6.44.5 抓包实测（2026-12-10，PLQ110 / Android 17 / KernelSU）
+
+flow 归档：`_work/capture/soul.flows`（mitmproxy 格式）。方法：mitmproxy 经 `adb reverse` 作系统代理，
+设备系统 CA 与 conscrypt APEX CA 两处安装 `c8750f0d.0`。
+
+关键障碍与修复：App 的 mount namespace 在开机时已把 `/apex/com.android.conscrypt/cacerts`
+bind 到当时的目录，源 inode 随后被删（mountinfo 源显示 `//deleted`），Conscrypt 读到的 CA 集为空，
+TLS 一律 `tlsv1 alert unknown ca`。修复：对 App 进程先
+`nsenter -t <pid> -m -- umount /apex/com.android.conscrypt/cacerts`，再
+`mount --bind /data/local/tmp/cacerts_new /apex/com.android.conscrypt/cacerts`；
+新进程需逐次修复（对 zygote 的修复不被新 App 继承）。
+
+抓到的 `cs`（`api-account.soulapp.cn`，18 字节 hex）：
+
+| 请求 | at | cs |
+|---|---|---|
+| `/zzt/get/mobile?bi=%5B...%5D&bik=32755&pageId=LoginRegeister_AntoNumEnter` | `1a260193a4f` | `02afb8ab2536c9a606317737fbce0f74778c` |
+| `/v2/account/phoneRegistered?area=86&bi=%5B...%5D&bik=32755&pageId=...&phone=...` | `1a260193c42` | `02af0fabfc362ea6ef417757abb8cd1c778c` |
+| `/v7/account/login?bi=%5B...%5D&bik=32755&pageId=LoginRegeister_AntoNumEnter` | `1a260193d44` | `02affdab3136d2a63d417777e0503be1778c` |
+
+公共输入：`di=axqawiRKxb0DAOl+I41eEQbO`、`sdi=UExRMTEwNjdAja8EY1-JLg__9a5f9beff2103fa90fca8c0f3c42dc72`、
+`aid=10000003`、`av=6.44.5`、`User-Agent=cn.soulapp.android/b25cff Mozilla/5.0 (Linux; Android 17; PLQ110 Build/CP2A.260605.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0.7559.132 Mobile Safari/537.36 SoulBegin-Android-6.44.5-wifi-SoulEnd`，`tk` 为空。
+
+逐字节验证（`tools/verify_cs_native_6445.py`）：
+
+* `phoneRegistered`：**18/18 一致**。`[2..9]` = m1/p1、`[10..11]` = 注入盐（`77 57`）、`[12..15]` = m2、
+  `[16]=0x77`、`[17]=0x8c`。`H` 按 `k.java:34-42` 的排序（`User-Agent,aid,at,av,di,sdi`，`tk` 空跳过）拼接；
+  `Q` 按 `k.java:44-72` 解码后按 key 排序（`area,bi,bik,pageId,phone`）拼接。
+  **这是 6.44.5 上首次 18/18 全字节闭合。**
+* `zzt/get/mobile` 与 `v7/account/login`：`[2..9]`、`[10..11]`、`[16]`、`[17]` 全部一致，**仅 `[12..15]` 不一致**。
+  两者与 `phoneRegistered` 走同一个 `k.b`，但用抓到的 URL 无法复算出 `[12..15]`。已排除候选：
+  不同 `ts`（±30s 扫描）、`bi` 原始编码/去引号/换引号/替换首元素、去掉 `area/phone`、无 query、加 host、
+  参数不排序、原始编码直接追加。**结论：`[12..15]` 在这两个请求上的签名输入仍 UNVERIFIED**，
+  疑与 `zzt`（运营商认证 SDK 路径）及 login 页的调用链差异有关；需在同一进程内同时抓 `k.b` 入参与请求复验。
