@@ -48,6 +48,13 @@ CASES = [
         "label": "cs device 结构断言",
     },
     {
+        "name": "cs_native_6445",
+        "desc": "6.44.5 真机 4 样本逐字节 + §10.2 三条 [2..9] 断言",
+        "args": ["tools/verify_cs_native_6445.py"],
+        "stat": re.compile(r"verify_cs_native_6445: (\d+)/(\d+) PASS"),
+        "label": "cs 6.44.5 真机样本",
+    },
+    {
         "name": "soulcrypt_fp",
         "desc": "7 字段指纹 AES 向量 4/4",
         "args": ["tools/soulcrypt_fp.py", "selftest"],

@@ -130,7 +130,7 @@ dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT �
 
 `nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义待补（`nativeAd` 已注册但无 Java 调用点；`docs/16` §6 提到的 `sub_501208`/`sub_505774`/`sub_505C54` 是否写 `0x7FB510` 尚未复核，**UNVERIFIED**）。
 
-### 2.7 `0x804500`：`cs[10]` 的进程盐来源（2026-12-10 新增）
+### 2.7 `0x804500`：`cs[10]` 的采集状态字（2026-12-10 新增，同日修订）
 
 `sub_501F70`（`0x501F70`）返回 `*(uint8_t*)0x804500`：
 
@@ -140,11 +140,11 @@ dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT �
 501fa8  ret
 ```
 
-`libsoulpower` 的 `SoulPowerful.h` 用 GOT `0x51A418` 间接调用它：真机 GOT = `libIncite base+0x39C0`，`0x39C0` 是 thunk（`bl 0x2386E0` → `br 0x501F70`）。因此 `cs[10] = *(uint8_t*)0x804500`。
+`libsoulpower` 的 `SoulPowerful.h` 用 GOT `0x51A418` 间接调用它：真机 GOT = `libIncite base+0x39C0`，`0x39C0` 是 thunk（`bl 0x2386E0`（`b 0x259BC0` 的 Virbox 块）→ `br 0x501F70`）。因此 `cs[10]` = `*(uint8_t*)0x804500` = 该 dword 的低字节。
 
-- 6.44.5 真机实测（`/proc/18228/mem`，base `0x7646fe6000`）：`0x804500 = 0x00000477` → `cs[10] = 0x77`；两次不同进程同值，故为**进程级盐**而非随机数。
-- `0x804500` 位于第 3 个 `PT_LOAD`（`va 0x7fde30, filesz 0x1dc0, memsz 0xc6c8`）的 `.bss`，磁盘 `.so` 不含初值；静态扫描无直接 `str/strb` xref，写入路径未闭合（可能在 `sub_501450` 的 `memcpy` 块或 Virbox 初始化代码里）。
-- `cs[11]` 的栈盐来自 `libsoulpower` 的 `0x385584-0x3855E8`（栈地址派生的 3 位十进制）与 `0x381848`（`"/fingerprint/"` URL 解析），与 Incite 无关。完整证据见 `evidence/cs-native-6445.txt` §6。
+- **该 dword 是 `0x400 | 采集状态`，不是进程盐**（重启实测，`evidence/cs-native-6445.txt` §9）：pid 20167 启动后 0.2–6.4 s = `0x11`、8.5 s 起 = `0x33`、21:45 = `0x00000433`；pid 18291 在上传完成后 = `0x00000477`。状态机与 `InfoGather.aa` 同构（`0x00 → 0x11 → 0x33 → 0x77`），两者通常同刻相等、偶有瞬时不同步。
+- `0x804500` 位于第 3 个 `PT_LOAD`（`va 0x7fde30, filesz 0x1dc0, memsz 0xc6c8`）的 `.bss`，磁盘 `.so` 不含初值；静态扫描无直接 `str/strb` xref（写入经指针间接完成，`JNI_OnLoad` 的 `memcpy` 只覆盖 `0x8044E0` 的变长串，pid 18291 为 10 字节 `"pz.n|hv.c|"`、pid 20167 为 5 字节 `"pz.n|"`）。
+- `cs[11]` 与 Incite 无关，来自 `libsoulpower`：`(十进制个位 << 4) | (v50 & 0xF)`，其中十进制串由 `0x385584-0x385608` 从栈地址 `x29-0xa8` 生成，`v50` 来自 `0x381848`（`"/fingerprint/"` URL 解析）。完整证据见 `evidence/cs-native-6445.txt` §11。
 
 ## 3 结论
 

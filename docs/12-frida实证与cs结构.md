@@ -93,12 +93,12 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 
 **aa 状态机（6.44.5 树实证）**：`InfoGather.java:10` 声明 `aa = 0`；`j()` 里 `aa |= 0x11`（开始），已采集进程再 `|= 0x77` 直接返回；`c.b()` 用**局部** `bArr[0] |= 0x22`（组装）、`|= 0x44`（上传成功），返回后 `h()` 才写回静态字段。cs 在 native 里读静态 `aa`，取值时刻早于写回，故 `[16]` 只会是 `0x11`（首采）或 `0x77`（已采集），不会是 `0x33`/`0x55`。与 6.44.0 真机 4 样本 `0x11/0x11/0x11/0x77` 吻合，详见 `evidence/cs-native-6445.txt` §7。
 
-**[10..11] 的定性（已闭合，2026-12-10）**：`[10]` 是 libIncite 的进程盐，`[11]` 是栈盐，二者都不等于 `aa`：
+**[10..11] 的定性（已闭合，2026-12-10 重启实测 + 反汇编）**：`[10]` 是 native 采集**状态字**，`[11]` 是 `(十进制个位 << 4) | v50&0xF`：
 
-* `[10] = *(uint8_t*)libIncite[0x804500]`。GOT `libsoulpower:0x51A418` 指向 libIncite `0x39C0`（跳板），最终执行 `0x501F70`：`adrp x10,#0x804000; ldrb w0,[x10,#0x500]; ret`。6.44.5 真机读 `0x804500 = 0x477` → `[10]=0x77`（`evidence/cs-native-6445.txt` §6.1/§6.2）。
-* `[11]` 高 4 位来自 `var_A8[2]`（由栈地址 `x29-0xa8` 派生的 3 位十进制个位），低 4 位来自 `0x381848`（`/fingerprint/` 路径解析）返回值高 4 位（§6）。`0x39C0 → 0x501F70` 里第一次读之前先 `bl 0x2386E0`（mprotect 类），只读安全。
-* 因此 6.44.0 真机 4 样本的 `[10]==[16]` 是巧合（同进程盐恰好等于当时 aa）；oracle 22 组同进程 `[10..11]=a0 00` 而 `[16]=00` 已反证。
-* 6.44.5 harness 三向量的 `a6 28`/`3a 68`/`87 78` 是 harness 缺陷：mmap 镜像后 `0x51A418` GOT 未重定位（=0），`cbz x8` 跳过 `blr x8`，`w0` 落回 `strtol(var_A8)` 的值，不能反推真机。
+* `[10] = *(uint8_t*)libIncite[0x804500]`。GOT `libsoulpower:0x51A418` 指向 libIncite `0x39C0`（跳板），最终执行 `0x501F70`：`adrp x10,#0x804000; ldrb w0,[x10,#0x500]; ret`。该 dword 的实际形态是 **`0x400 | state`**：pid 18291 读得 `0x00000477`（state=0x77，上传完成），pid 20167 启动后 0.2–6.4 s 读得 `0x11`、8.5 s 起 `0x33`、21:45 读得 `0x00000433`（`evidence/cs-native-6445.txt` §9）。**不是进程盐**。
+* `[11]` = `(D << 4) | (v50 & 0xF)`：`D` = 栈地址 `x29-0xa8` 派生的 3 位十进制串的**个位**（写 cs 串第 22 字符，`0x3855dc` 生成、`0x385708` 拷入）；`v50` = `sub_4DB5A0`（`0x5102E8` GOT → `0x381848`，`/fingerprint/` 路径解析）返回值，**只取低 4 位**（`0x3857F0` 写第 23 字符）。同进程内 `0x385754` 还写过一次 `0x41 + rnd%26` 的第 23 字符，但被后者覆盖（死存储）。
+* 因此 `[10]` 与 `[16]` 是**同一采集状态机的两次独立读取**（native int 低字节 vs Java 静态字段）：同刻通常相等（真机 5/5），但可瞬时不同步（pid 20167 样本 C `[10]=0x00` 而 `[16]=0x11`）。所谓"oracle 22 组 `a0`"是 harness 的 GOT 未重定位假象。
+* 6.44.5 harness 三向量的 `a6 28`/`3a 68`/`87 78` 同样是 harness 缺陷：mmap 镜像后 `0x51A418` GOT 未重定位（=0），`cbz x8` 跳过 `blr x8`，`w0` 落回 `strtol(var_A8)` 的值。
 
 **最终布局**
 
@@ -106,8 +106,8 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 [0]      = 0x02
 [1]      = counter（RW 0x518bd8，实测 0xad/0xaf，随进程内计数变化）
 [2..9]   = interleave( md5(sb2 + "SoulPowerful")[0..3], perm1(hex8(ts)) )
-[10]     = libIncite[0x804500] 低字节（进程盐；6.44.5 真机 0x77）
-[11]     = var_A8[2] 数字 << 4 | 0x381848 返回值高 4 位（栈盐）
+[10]     = libIncite[0x804500] 低字节 = (0x400 | 采集状态) & 0xFF（0x00/0x11/0x33/0x77）
+[11]     = 十进制个位 << 4 | sub_4DB5A0 返回值低 4 位
 [12..15] = md5(sb3 + perm2(hex8(ts)) + "kG@yGB9")[:4]
 [16]     = InfoGather.aa（采集状态字：首采 0x11、已采集 0x77）
 [17]     = counter ^ 0x23
@@ -115,7 +115,7 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 
 > 下标是"二进制字节"视角；Java 层拿到的 `CS` 是这 18 字节的 **36 字符十六进制串**（见 12.4.2 的返回值说明）。
 
-与 6.37 相比：PERM1、`SEC_A="SoulPowerful"`、`SEC_B="kG@yGB9"`、0x02 魔数、counter 机制保留；把 `0x133-counter` 换成了 `counter ^ 0x23`，并且时间从"4 字节数值"变成"8 位 hex 串按 PERM1 重排后两字符一字节"。6.37 文档（参考项目 docs/06 章）对 `[10..11]` 的"进程盐"定性已在 6.44 数据上复现并细化（`[10]` 进程盐、`[11]` 栈盐，见 12.4.2 与 `evidence/cs-native-6445.txt` §6）。
+与 6.37 相比：PERM1、`SEC_A="SoulPowerful"`、`SEC_B="kG@yGB9"`、0x02 魔数、counter 机制保留；把 `0x133-counter` 换成了 `counter ^ 0x23`，并且时间从"4 字节数值"变成"8 位 hex 串按 PERM1 重排后两字符一字节"。6.37 文档（参考项目 docs/06 章）的"进程盐"说法在 6.44 上应改读为**采集状态字**（`[10]` 与 `[16]` 同源），见 12.4.2 与 `evidence/cs-native-6445.txt` §9/§11。
 
 ## 12.4 4 字节段的最终解
 
@@ -155,10 +155,10 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 * `sprintf("%08x", ts)` 后按 `PERM1`（`0x518B70 → 0x31317c` 的 `"42765183"`）取位得到 8 个 hex 字符；**有效映射是这 8 个字符直接按 ASCII 字节写入**并交错进 `[2..9]`（如 ts=1796210426 → `"fbfef6a0"` → 字节 `fb fe f6 a0`）；`md5(sb2 + "SoulPowerful")` 取前 4 字节 `m1`，写入序 `m1[0],p1[0],m1[1],p1[1],m1[2],p1[2],m1[3],p1[3]`。反汇编曾读出的 `strtoul`/`bswap32` 与 22 组 oracle + 3 组 harness 数据不符，该实现细节 **UNVERIFIED**（不排除反汇编层存在等价写法）。
 * `PERM2`（`0x518B78 → 0x3030e3` 的 `"25387164"`）同样取位得到 8 个 hex 字符 `ys`，以字符串形式拼在 `sb3` 之后再加 `"kG@yGB9"`，`md5` 取前 4 字节 → `[12..15]`（ts=1796210426 → `ys="bf0af6ef"`，`[12..15]=8e 0d 58 0a`）。`strtoul`+`bswap32` 的旧描述同 p1 一并撤回，实现细节 UNVERIFIED。
 * `[16]` = `GetStaticByteField(FindClass("cn/soulapp/android/soulpower/InfoGather"), "aa")`；`[17]` = `counter ^ 0x23`。
-* `[10..11]` **已闭合（2026-12-10，见 `evidence/cs-native-6445.txt` §6）**：
-  - `[10]` = `*(uint8_t*)MEMORY[0x51A418]()`。真机 GOT `0x51A418` = `libIncite base+0x39C0`，该 thunk 跳 `0x501F70` = `adrp 0x804000; ldrb w0,[x10,#0x500]; ret`，即返回 **incite 镜像 `0x804500` 的低字节**。6.44.5 真机实测 `0x804500 = 0x477` → `[10] = 0x77`（进程级盐，两次不同进程同值）。
-  - `[11]` 高 4 位 = `var_A8[2]`（`0x385584-0x3855E8` 由栈地址 `x29-0xa8` 生成 3 位十进制 ASCII 的第 3 位）；低 4 位 = `sub_4DB5A0`（thunk → GOT `0x5102E8` → 镜像 `0x381848`，`"/fingerprint/"` URL 解析）返回值的高 4 位。即调用栈级盐。
-  - `[10]`/`[11]` **都不等于 `[16]` 的 `aa`**：6.44.0 oracle 22 组同进程恒为 `a0 00` 而 `[16]=00`；`evidence/cs-samples.txt` 的「idx10==idx16==aa，实锤」是巧合误判。
+* `[10..11]` **已闭合（2026-12-10，反汇编 + 重启实测，见 `evidence/cs-native-6445.txt` §9/§11）**：
+  - `[10]` = `*(uint8_t*)MEMORY[0x51A418]()`。真机 GOT `0x51A418` = `libIncite base+0x39C0`，该 thunk `bl 0x2386E0`（Virbox 块，`b 0x259BC0`）后 `br 0x501F70` = `adrp 0x804000; ldrb w0,[x10,#0x500]; ret`，即返回 **incite 镜像 `0x804500` 的低字节**。该 dword = `0x400 | 采集状态`：重启实测 pid 20167 在 0.2–6.4 s 为 `0x11`、8.5 s 起 `0x33`、21:45 为 `0x00000433`；pid 18291 在上传完成后为 `0x00000477`。**是状态字，不是进程盐**。
+  - `[11]` = `(D << 4) | (v50 & 0xF)`：`D` = `var_A8[2]`（`0x385584-0x385608` 由栈地址 `x29-0xa8` 生成 3 位十进制 ASCII 的第 3 位，`0x385708` 拷入）；`v50` = `sub_4DB5A0`（thunk → GOT `0x5102E8` → 镜像 `0x381848`，`"/fingerprint/"` URL 解析）返回值，取**低** 4 位（`0x3857F0` 写 cs 串第 23 字符）。同一位置先写过 `0x41 + rnd%26`，被覆盖（死存储）。
+  - `[10]` 与 `[16]` **同源**（同一采集状态机的两次读取）：真机 5/5 相等，但 pid 20167 样本 C 出现 `[10]=0x00` / `[16]=0x11` 的瞬时不同步；oracle 22 组 `a0 00` 是 harness GOT 未重定位的假象，不构成"不等于 aa"的证据。
   - harness 的 `a6 28`/`3a 68`/`87 78` 是 harness 缺陷：镜像 `0x51A418` GOT 未重定位（=0）→ `cbz x8` 跳过 `blr` → `w0` 保留 `strtol(var_A8)` 结果（0–999）。故 harness 数据不能反推真机语义。
 * 返回值：`sub_38D3BC(env, buf)` → `NewStringUTF`，所以 Java 侧拿到的 `CS` 是**36 字符的十六进制字符串**（18 字节的 hex 表示），不是 18 字节原始二进制。这也是为什么日志里看到的 `cs` 全都是 `0-9a-f`。
 
@@ -207,11 +207,11 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 * `[2..9]` = `m1`（`md5(sb2 + "SoulPowerful")`）与 `p1`（`PERM1` 取位后 8 个 hex 字符**直接成字节**，不是 `bswap32`）交错 —— 一致（`d1 e9 fb 7a` / `fb fe f6 a0`）；
 * `[12..15]` = `md5(sb3 + ys + "kG@yGB9")` 前 4 字节，`ys` 为 PERM2 取位后的 8 个 hex 字符 —— 一致（`8e 0d 58 0a`；`ts` 加 1 后变成 `46 56 64 15`）；
 * `[16]` = `aa`（`0x11`）、`[17]` = `counter ^ 0x23`（`0xaf ^ 0x23 = 0x8c`）—— 一致；
-* `[10..11]` = `a6 28` / `3a 68` / `87 78`：**harness 缺陷，不是真机语义**。镜像 `0x51A418` 的 GOT 项未按真机重定位（=0），`h` 的 `cbz x8` 跳过 `blr x8`，`w0` 保留 `strtol(var_A8)` 的结果（0–999），hex 回写即观测值。真机语义已由 GOT 链 + `/proc/pid/mem` 实测闭合（12.4.2 与 `evidence/cs-native-6445.txt` §6）：`[10] = *(uint8_t*)incite[0x804500] = 0x77`。
+* `[10..11]` = `a6 28` / `3a 68` / `87 78`：**harness 缺陷，不是真机语义**。镜像 `0x51A418` 的 GOT 项未按真机重定位（=0），`h` 的 `cbz x8` 跳过 `blr x8`，`w0` 保留 `strtol(var_A8)` 的结果（0–999），hex 回写即观测值。真机语义已由 GOT 链 + 反汇编 + 重启实测闭合（12.4.2 与 `evidence/cs-native-6445.txt` §9/§11）：`[10]` = incite `0x804500` 低字节（`0x400|采集状态`），`[11]` = 十进制个位<<4 | `v50&0xF`。
 
 输入边界也验了：`ts = 0` 时 `h` 返回空串，与 12.4.2 的 `ctx == NULL || ts == 0 → NewStringUTF("")` 吻合。
 
-**结论**：6.44.5 的 `h` 在 12 个可预测字节（`[2..9]`、`[12..15]`）及观测项 `[16]`/`[17]` 上与 12.3/12.4 的公式一致；`[10..11]` 已由 12.4.2 的 GOT 链 + 真机内存实测闭合（进程盐/栈盐，非 `aa`）。因此 12.4.3 的 `[12..15]` 残差只能是 `Q`（sb3）入参或版本差异，与算法实现无关。
+**结论**：6.44.5 的 `h` 在 12 个可预测字节（`[2..9]`、`[12..15]`）及观测项 `[16]`/`[17]` 上与 12.3/12.4 的公式一致；`[10..11]` 已闭合为采集状态字与指纹派生 nibble。因此 12.4.3 的 `[12..15]` 残差只能是 `Q`（sb3）入参或版本差异，与算法实现无关。
 
 ## 12.5 复现工具
 
@@ -224,7 +224,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 | `tools/verify_cs_oracle.py` | `python tools/verify_cs_oracle.py [--oracle evidence/cs-oracle.json] [--counter … --salt … --aa …]` | 断言 22 组 6.44.0 oracle 的 12 个可预测字节，失败非零退出 |
 | `tools/cs_oracle_from_evidence.py` | `python tools/cs_oracle_from_evidence.py [cs-oracle.txt] [cs-oracle.json]` | 由原始文本重建 oracle JSON |
 | `tools/verify_cs_device.py` | `python tools/verify_cs_device.py [--allow-known-residual]` | 6.44.0 真机 4 条样本逐字节比对；mismatch 默认非零退出，`--allow-known-residual` 只容忍未闭合的 `[12..15]` |
-| `tools/verify_cs_native_6445.py` | `python tools/verify_cs_native_6445.py` | 6.44.5 真机 3 条 cs 样本逐字节比对；`phoneRegistered` 必须 18/18，`zzt`/`login` 核心字节一致、`[12..15]` 计残差 |
+| `tools/verify_cs_native_6445.py` | `python tools/verify_cs_native_6445.py` | 6.44.5 真机 4 条 cs 样本逐字节比对（`phoneRegistered`/`bundlePatches` 18/18，`zzt`/`login` 核心字节一致、`[12..15]` 计残差）+ §10.2 三条堆内样本 `[2..9]` 断言，7/7 PASS |
 | `tools/soulcrypt_fp.py` | `selftest` / `decrypt` / `build` | 13 章指纹体 |
 
 历史命令里的 `work/`、`dyn/` 等原始分析目录未入库，按本表复跑即可。
@@ -240,7 +240,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 | `evidence/cs-formula.txt` | 22 组 oracle 与最终公式（可复算 12 字节；`tools/verify_cs_oracle.py` 可复跑） |
 | `evidence/cs-samples.txt` | 6.44.0 真机 4 条样本（`at`/`cs`/字节，含 aa 0x11→0x77 的 `[10]==[16]` 对照） |
 | `evidence/soulcrypt-h-vectors.txt` | 指纹体 `SoulCrypt.h` 的三条真机向量（13 章） |
-| `evidence/cs-native-6445.txt` | 6.44.5 `sub_38515C` 反编译证据、`jy/f`/`k` 入参构造（12.4.1/12.4.2）；§8 为 2026-12-10 真机抓包的三条 cs 与 headers |
+| `evidence/cs-native-6445.txt` | 6.44.5 `sub_38515C` 反编译证据、`jy/f`/`k` 入参构造（12.4.1/12.4.2）；§8 为 2026-12-10 真机抓包的三条 cs 与 headers；§9 为 `libIncite[0x804500]` 状态字重启实测；§10 为 `bundlePatches` 18/18 样本与四条零注入堆内样本；§11 为 `[10]`/`[11]` 最终语义 |
 
 `dyn/collect_ct.bin`、`dyn/collect_body.bin` 等原始抓包制品未入库，相关结论见 12.2.1 的 UNVERIFIED 标记。
 
@@ -248,7 +248,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 
 1. 全文补版本口径：22 组 oracle 与 12.1–12.3/12.4.3 的动态实证为 **6.44.0**，12.4.1/12.4.2/12.4.4 与 3 组 harness 为 **6.44.5**，两版本数据不混算。
 2. §12.2.1：原始密文 `dyn/collect_ct.bin` 未入库，"重新加密逐字节相同"改标 UNVERIFIED，只保留可复核的解密产物与密钥向量。
-3. §12.3/§12.4：撤回 `[10..11]`"进程盐、同进程恒定"的定性（真机 4/4 `[10]==[16]==aa`、6.44.5 harness 每调用变化、22 组 oracle 恒 `00 20`，三套数据互相矛盾），改标 UNVERIFIED，布局表同步。
+3. §12.3/§12.4：`[10..11]` 的定性历经两次修订——先撤回"进程盐、同进程恒定"（三套数据矛盾，标 UNVERIFIED），后于 2026-12-10 重启实测闭合为「`[10]` = incite 状态字低字节、`[11]` = 十进制个位<<4 | `v50&0xF`」，布局表已同步。
 4. §12.4：把"22/22 全命中、cs 18/18 完全复现"改为"注入 `[1]`/`[10..11]`/`[16]` 观测值后，12 个可预测字节 22/22"；删除不存在的 `dyn/verify_cs_full.py`。
 5. §12.4.2：`strtoul`+`bswap32` 的旧描述与 22 组 oracle + 3 组 harness 数据不符，改为"按 PERM 取位后 8 个 hex 字符直接成字节"，实现细节标 UNVERIFIED；`[10..11]` 的"hex 20–23 回写"解释一并撤回。
 6. §12.4.3：残差段改为"`[0]`/`[2..9]`/`[16]`/`[17]` 一致、`[12..15]` 未闭合"，补 UNVERIFIED 标记，并写明 6.44.0 残差原因是 `Q` 不可得或版本差异，不得断言 18/18。

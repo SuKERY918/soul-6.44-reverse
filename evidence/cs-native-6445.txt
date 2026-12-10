@@ -157,10 +157,10 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 
 ### 6.3 `[10]`/`[11]` 不是 `aa`
 
+> **2026-12-10 修订（重启实测后）**：本节「`[10]` 进程盐 + `[11]` 栈盐」的归因**作废**，以 §9（`[10]` = native 采集状态字）与 §11（`[11]` 取 `v50` 低 4 位）为准。下面保留原始观测。
+
 * 6.44.0 oracle（`evidence/cs-oracle.txt`）22 组同进程调用 `[10..11]` 恒为 `a0 00`，而 `[16] = aa = 0x00`：`[10]=0xa0 ≠ aa`。
-* 6.44.0 真机 4 条样本（`evidence/cs-samples.txt`）`[10]` 分别 `0x11/0x11/0x11/0x77`，`[11]` 分别 `0x17/0x87/0x87/0x27` —— 跨进程变化、进程内稳定，符合「`[10]` 进程盐 + `[11]` 栈盐」。
-* 因此 `cs-samples.txt` 里「idx10 = idx16 = aa，实锤」的注释是巧合误判，应以本文档为准。
-* `[11]` 高 4 位由 `var_A8[2]`（栈地址派生的十进制个位）给出、低 4 位由 `0x381848` 返回值高 4 位给出，故不同调用即变；服务端不可能逐字节校验这两字节（6.44.0 样本 `[11]` 每次都不同仍被接受）。
+* 6.44.0 真机 4 条样本（`evidence/cs-samples.txt`）`[10]` 分别 `0x11/0x11/0x11/0x77`，`[11]` 分别 `0x17/0x87/0x87/0x27` —— 实为采集状态字的四个取值（`0x11` 采集中、`0x77` 已上传）与 `v50&0xF` 的变化。
 
 ## 7 `[16]`（aa）状态机与 cs 入口（6.44.5 jadx 树实证，2026-12-10）
 
@@ -200,8 +200,8 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 | 字节 | 来源（6.44.5） |
 |---|---|
 | `[2..9]` | `H`(=`k.b` 的 sb2) → `md5(H+"SoulPowerful")[:4]` = m1；`ts` → `%08x` + PERM1 → p1 |
-| `[10]` | `libIncite[0x804500]` 低字节（见 §6） |
-| `[11]` | 栈盐（见 §6） |
+| `[10]` | native 采集状态字：`libIncite[0x804500]` 低字节 = `(0x400\|state) & 0xFF`（见 §9） |
+| `[11]` | `(D<<4) \| (v50 & 0xF)`：`D` 十进制个位 + `v50` 低 4 位（见 §11） |
 | `[12..15]` | `Q`(=`k.b` 的 sb3) + PERM2(hex8) + `"kG@yGB9"` → `md5()[:4]` = m2 |
 | `[16]` | `InfoGather.aa` 静态字节（见 §7.3） |
 | `[17]` | counter ^ 0x23 |
@@ -240,3 +240,107 @@ TLS 一律 `tlsv1 alert unknown ca`。修复：对 App 进程先
   不同 `ts`（±30s 扫描）、`bi` 原始编码/去引号/换引号/替换首元素、去掉 `area/phone`、无 query、加 host、
   参数不排序、原始编码直接追加。**结论：`[12..15]` 在这两个请求上的签名输入仍 UNVERIFIED**，
   疑与 `zzt`（运营商认证 SDK 路径）及 login 页的调用链差异有关；需在同一进程内同时抓 `k.b` 入参与请求复验。
+
+## 9 `libIncite[0x804500]` 是采集状态字，不是进程盐（2026-12-10 重启实测）
+
+### 9.1 时间线
+
+重启（`am force-stop` + `monkey -p cn.soulapp.android`），新进程 pid 20167，`libIncite.so` 基址 `0x743bf54000`
+（映射：`0x743bf54000 r-xp off 0`、`0x743c1f0000-0x743c71c000 r-xp [anon:.bss]` 为解密代码、
+`0x743c754000-0x743c75f000 rw-p [anon:.bss]` 为第三段 `.bss`）。零注入读 `base+0x804500` 低字节：
+
+| 启动后时刻 | 低字节 | 语义 |
+|---|---|---|
+| 0.2 s / 2.3 s / 4.4 s / 6.4 s | `0x11` | 采集开始（`aa \|= 0x11`） |
+| 8.5 s / 10.5 s / … / 39.6 s | `0x33` | 报文组装完成（`bArr[0] \|= 0x22`） |
+| 会话早期 pid 18291（21:35 抓包后） | `0x77` | 上传成功（`bArr[0] \|= 0x44`） |
+
+### 9.2 dword 形态
+
+`0x804500` 的 32 位值：pid 18291 = `0x00000477`，pid 20167（21:45:04，稳定） = `0x00000433`，
+即 **`0x400 | 状态字节`** —— cs[10] 取的是其中的低字节。`0x8044E0` 在 pid 20167 为 `"pz.n|"`（5 字节），
+在 pid 18291 为 `"pz.n|hv.c|"`（10 字节）：`JNI_OnLoad` 的 `memcpy` 源串长度随环境变化，不影响 `+0x20`。
+
+### 9.3 结论与对 §6 的修订
+
+* `[10]` **不是**进程级盐，而是 **native 采集状态字**，状态机与 `InfoGather.aa` 同构：`0x00 → 0x11 → 0x33 → 0x77`。
+* `[10]` 与 `[16]` 是**同一状态机的两次独立读取**（native int 低字节 vs Java 静态字段），通常相等（真机 5/5），
+  但可瞬时不同步（§10.2 C 样本 `[10]=0x00` 而 `[16]=0x11`）。
+* §6.2「`0x804500` 在两次不同进程都是 `0x477`，不是逐进程随机」的观测成立，但**归因错了**：两次 dump 都在上传完成之后，
+  状态已是 `0x77`，故 `0x400|0x77` 相同，与"进程盐"无关。
+* §6.3「`[10]` 进程盐 + `[11]` 栈盐」「6.44.0 样本 `[16]=aa` 与 `[10]` 相等是巧合」两处结论作废，改为同源状态字；
+  `[11]` 见 §11。
+
+## 10 2026-12-10 6.44.5 真机补充样本（零注入读堆明文）
+
+方法沿用 `docs/10`：`dd if=/proc/<pid>/mem` 读 dalvik-main space（`0x02000000` 起 512 MB）→ `grep -abo` 定位
+`cs: [0-9a-f]{36}` 与请求头块，再用 `_work/mem.py` 按页取窗口，不需要 TLS 拦截或注入。
+
+### 10.1 `bundlePatches`（18/18 全字节闭合）
+
+```
+POST https://prod-gradual-runtime.soulapp.cn/api/v1/preAppUpgrade/bundlePatches?bi=%5B%221a2602a264b%22%2C46000%2C%22OnePlus%22%2C%22Android%22%2C37%2C17%2C%22PLQ110%22%2C%22OnePlus%22%2C560%2C%221272*2603%22%2C%22soul%22%2C%22WIFI%22%2C%22zh_CN%22%5D&bik=32755&pageId=LoginRegeister_AntoNumEnter
+```
+
+请求头（pid 18291，21:35:04，`tk` 为空）：
+
+```
+di: axqawiRKxb0DAOl+I41eEQbO
+sdi: UExRMTEwNjdAja8EY1-JLg__9a5f9beff2103fa90fca8c0f3c42dc72
+aid: 10000003
+av: 6.44.5
+avc: 26112404
+at: 1a2602a267b
+os: android
+inituid: 2074509763
+slb: NGt3SGNGY2hvWmVyUkFwNzN1MDRacm1LTHY0WjFKckVINFBuMm40OTR2MFY5QncwVlNmTXJUVUlmOG9WMGFZZnJLcWdLdkhPOU1sVWtPUitpeFhRZmRWVmY5NGU3Z0RY
+User-Agent: cn.soulapp.android/b25cff Mozilla/5.0 (Linux; Android 17; PLQ110 Build/CP2A.260605.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0.7559.132 Mobile Safari/537.36 SoulBegin-Android-6.44.5-wifi-SoulEnd
+cs: 02af8bab138a72a6bd811157578a425c118c
+```
+
+body `{"v":"6.44.5","cvk":"1796903425904","bds":{"soul_rn_private_chat":"4.93.1",…},"p":"android"}`（290 B）。
+
+复算（`Q` = `encodedPath` + `?` + 查询串**逐个 URL 解码后**按 key 排序、`&` 连接，长度 188）：
+
+```
+ts = int("1a2602a267b",16)//1000 = 1796909704
+w  = "%08x" % ts               = 6b1aaa88
+p1 = PERM1(w) = w[3]w[1]w[6]w[4]w[0]w[7]w[2]w[5] = ab8aa681
+m1 = md5(H + "SoulPowerful")[:4] = 8b1372bd     (H = 7 头按 key 排序拼接，tk 空跳过)
+m2 = md5(Q + PERM2(w) + "kG@yGB9")[:4] = 578a425c   (PERM2 = 25387164，即 ba1886aa 的顺序)
+```
+
+逐字节：
+
+```
+cs   = 02 af | 8b ab 13 8a 72 a6 bd 81 | 11 57 | 57 8a 42 5c | 11 | 8c
+pred = 02 ?? | 8b ab 13 8a 72 a6 bd 81 | ?? ?? | 57 8a 42 5c | 11 | 8c
+```
+
+`[2..9]`（m1/p1 交错）与 `[12..15]`（m2）**全中**，`[16]=0x11`、`[17]=0x8c=0xaf^0x23`。
+**这是 6.44.5 上第一条 `bundlePatches`（带 `pageId`）全字节闭合样本，`[12..15]` 至此闭合**（与 §8 `phoneRegistered` 一致）。
+
+### 10.2 四条同进程堆内样本（pid 20167，21:41:02–13）
+
+| # | `at` | `cs` | `[10]` | `[11]` | `[16]` | `[17]` | 端点 |
+|---|---|---|---|---|---|---|---|
+| A | `1a2602fc4df` | `02af11ab96fbdfa68a9111574d903ca9118c` | `0x11` | `0x57` | `0x11` | `0x8c` | `POST https://data-collector.soulapp.cn/api/data/report/v2` |
+| B | `1a2602fc7d7` | `02af89ab0ffba5a614911107e3e10dbf118c` | `0x11` | `0x07` | `0x11` | `0x8c` | `api-user.soulapp.cn`（响应 `{"code":10001,…"hitNewUi":false,…}`） |
+| C | `1a2602fbe73` | `02afe7abb1fb24a6c2710027757f6fd1118c` | `0x00` | `0x27` | `0x11` | `0x8c` | 未定位（UA **无** `SoulBegin-…-SoulEnd` 后缀，无 `inituid`/`slb`） |
+| D | `1a2602fc7de` | `02af92ab5afb84a685911127e9be6cf3118c` | `0x11` | `0x27` | `0x11` | `0x8c` | `api-user.soulapp.cn`（响应 `{"code":10001,"message":"成功"}`） |
+
+样本 A 的头块与其 `cs` 同窗出现，`di/sdi/aid/av/at/os/inituid/slb/User-Agent` 与 §10.1 完全同值（`slb` 同串）。
+复算 A：`ts=1796910073`、`w=6b1aabf9`、`p1=abfba691`、`m1=1196df8a` → 预测 `[2..9]=11ab96fbdfa68a91`，实测**逐字节一致**；
+`[12..15]=4d903ca9` 在 `Q="/api/data/report/v2?"`、`Q="/api/data/report/v2"` 两种候选下都不匹配 —— 该端点真实 `Q`（可能带额外 query）未知。
+
+`[11]` 低 nibble 四例恒为 `7`，高 nibble ∈ `{5,0,2}`；`[10]∈{0x11,0x11,0x00,0x11}`，C 的 `0x00` 证明 `[10]≠aa` 的独立读取。
+
+## 11 `[10]`/`[11]` 最终语义
+
+| 字节 | 语义 | 取值来源 |
+|---|---|---|
+| `[10]` | `libIncite[0x804500]` 低字节 = `(0x400\|state) & 0xFF` | 采集状态字：`0x00` 未开始 / `0x11` 采集中 / `0x33` 报文已组装 / `0x77` 已上传（§9） |
+| `[11]` | `(D << 4) \| (v50 & 0xF)` | `D` = 栈地址派生的 3 位十进制串个位（`0x385584-0x385608`，写 cs 串第 22 字符）；`v50` = `sub_4DB5A0` 返回值（`0x5102E8` GOT → `0x381848`，解析 `"/fingerprint/"`），只取低 4 位（`0x3857F0` 写第 23 字符） |
+
+两字节**服务端不可能逐字节校验**：`[11]` 高 nibble 随进程/调用变化（6.44.0 的 `0x17/0x87/0x87/0x27`、6.44.5 的 `0x57/0x07/0x27`），
+`[10]` 是耗时相关的状态字（同一进程内从 `0x11` 变到 `0x33`/`0x77`）。
