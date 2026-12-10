@@ -1,20 +1,23 @@
-# 12 模拟器 + Frida 实证：采集密钥与 cs 结构
+# 12 动态实证：Frida/内存直读与 cs 结构
 
-> 版本口径：12.1–12.3、12.4.3 的动态实证来自 **6.44.0 真机**（OnePlus PLQ110 / Android 17，2026-12-02）；12.4.1/12.4.2/12.4.4 为 **6.44.5**（versionCode 26112404）的源码与 native 复核。
+> 版本口径：12.1–12.3、12.4.3 的动态实证来自 **6.44.0**（模拟器 frida + 真机抓包）；12.4.1/12.4.2/12.4.4 为 **6.44.5**（versionCode 26112404）的源码复核与真机 `/proc/pid/mem` 取证。
 
 ## 12.1 环境与方法
 
 | 项 | 值 |
 |---|---|
-| 模拟器 | MuMu（MuMuNx），`adb 127.0.0.1:16384`，x86_64 / Android 15（SDK 35）/ 型号伪装 PHY110 |
-| 权限 | KernelSU（`id` → `context=u:r:ksu:s0`），ARM 翻译 `libnb.so`，Soul 的 arm64 so 经 houdini 运行 |
-| Frida | `frida-server 16.7.19 android-x86_64`，`/data/local/tmp/.fs16`，监听 127.0.0.1:27042 |
+| 真机 | OnePlus PLQ110，Android 17（SDK 37），arm64-v8a；6.44.5（versionCode 26112404）安装于本机 |
+| 权限 | KernelSU 3.3.1（`ksud 3.3.1-153-gbd8a65e7`，uapi 6），`su -c` 可用；cENV 模块在运行 |
+| Frida | **真机上不可用**：attach 即被 cENV 反注入终止，服务端日志为 `agent connection closed`（16.7.19/17.30 均试过），见 11.9。模拟器（MuMu x86_64）上的 Frida 路径只用于 6.44.0 取证 |
+| 内存读取 | 零注入：root 下 `dd if=/proc/<pid>/mem` 直读目标进程（`_work/dump/readmem`），用于 GOT 与 `libIncite` 镜像取证 |
+| MITM | 系统 CA 可装（文件名须用 `openssl x509 -subject_hash_old`，mitmproxy 为 `c8750f0d.0`），`curl` 经 mitmproxy 验证 `SSL certificate verify ok`；但 **Soul App 不经系统 TrustManager 校验证书**，对 mitmproxy 一律 `tlsv1 alert unknown ca`，因此 MITM 抓不到 `cs`（2026-12-10 实测） |
 
 关键经验（踩坑记录）：
 
-1. **frida 17 的 `Java` 桥在 attach 场景下不可用**（`ReferenceError: 'Java' is not defined`），必须换 **frida 16.7.19**（服务端与 Python 绑定都用同一版本）。
-2. **frida-server 在跑时启动 App，App 会立即退出**：cENV 在启动阶段就能发现注入环境。可行顺序是「先启动 App → 等 10 s → 起 frida-server → attach → 单次会话控制在 30 s 内 → detach → 杀 server」。超过约 40 s，cENV 的周期检查会杀掉进程（本轮两次被中断即此因）。
+1. **frida 在真机 6.44.5 上不可用**（cENV 反注入）：`frida -U -f` 起 App 即断、attach 后脚本加载被静默终止（`agent connection closed`）。可行替代是零注入的 `/proc/pid/mem` 直读 + `ld.so` 侧解析（GOT → 符号 → 偏移），见 12.4.2。
+2. 模拟器路径（MuMu + frida 16.7.19）在 6.44.0 上仍可用；真机 6.44.5 的单次会话须控制在 30 s 内，超时被 cENV 周期检查杀掉（本轮两次中断即此因）——该结论来自模拟器，真机未再复现。
 3. 调用 `SoulPowerful.c()/d()/e()/f()` 这类需要内部缓存的 native 方法会让进程变得不稳定，只调用 `h()` 与加密工具类是安全的。
+4. MITM 走不通的根因不是 CA 未装：装好 CA 后 `curl` 经 mitmproxy 完全正常，App 仍拒绝（`unknown ca`），说明证书校验在 App 自管实现里（`networkSecurityConfig` 未声明 pinning，见 manifest `@0x7f14000d` 仅 `cleartextTrafficPermitted`）。
 
 ## 12.2 密钥实证（AES / DES）
 
@@ -176,7 +179,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 结论：这 4 条样本的 `sb3` 不是纯 path，必然带了抓包未记录的内容（最可能是运行期 query，如 `?bik=…&bi=…`），
 或者样本里 `at` 与 `cs` 的配对来自不同请求。**6.44.5 反编译（12.4.2）+ harness 直调（12.4.4）已证明公式**；
 6.44.0 这 4 条样本的 `[12..15]` 残差原因是 `Q`（sb3）不可得或版本差异，不能据此否定公式，也不得再宣称"18/18 完全一致"。
-闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），或补抓一条带完整 query 的请求行与同一条请求的 `cs`。
+闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），或补抓一条带完整 query 的请求行与同一条请求的 `cs`。**MITM 补抓已试并失败**（2026-12-10）：系统 CA 装入 `/system/etc/security/cacerts` 与 `/apex/com.android.conscrypt/cacerts`（`c8750f0d.0`）后 `curl` 经 mitmproxy 验证通过，Soul 全部域名仍 `tlsv1 alert unknown ca`——TLS 校验不走系统 TrustManager，抓不到明文请求。剩余路径只有 kpm/hook 级注入或 App 侧自管校验的逆向。
 
 ### 12.4.4 6.44.5 native 实测（harness 直接调用 `h`）
 
