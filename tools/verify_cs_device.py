@@ -4,14 +4,14 @@
   [0]      常量 0x02                 -> 断言
   [1]      counter（观测注入）        -> 注入，不推导
   [2..9]   m1/p1 交错（可复算）       -> 断言
-  [10..11] 语义 UNVERIFIED           -> 注入，不计入失败
+  [10..11] 进程盐/栈盐              -> 注入，不计入失败
   [12..15] m2（可复算但样本入参 sb3 不可得）-> 6.44.0 残差未闭合，计入失败
   [16]     InfoGather.aa（观测注入）   -> 注入
   [17]     counter ^ 0x23            -> 断言
 
 默认模式：存在任一 mismatch 即 exit 1（满足"mismatch 必须非零退出"）。
 --allow-known-residual：仅用于回归——要求 [0]/[2..9]/[17] 全过、且不一致只出现在 [12..15] 时 exit 0，
-并在输出中明确"6.44.0 残差未闭合"，不改变 UNVERIFIED 结论。
+并在输出中明确"6.44.0 残差未闭合"，不改变 [10..11] 为注入项的结论。
 """
 
 import argparse
@@ -79,7 +79,7 @@ def describe(i, got, exp):
     if 2 <= i <= 9:
         return "m1/p1 交错"
     if i in (10, 11):
-        return "注入（UNVERIFIED）"
+        return "注入（进程盐）"
     if 12 <= i <= 15:
         return "m2"
     if i == 16:

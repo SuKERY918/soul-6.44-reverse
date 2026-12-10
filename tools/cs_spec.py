@@ -2,9 +2,11 @@
 
 可复算字节：[0]=0x02 常量；[2..9]=m1/p1 交错；[12..15]=m2；[17]=counter^0x23。
 调用方注入字节：[1]=counter（进程态字节，真机 0xad/0xaf，逐进程不同）；
-[10..11] 语义 UNVERIFIED（oracle 恒 00 20、6.44.5 harness 每次变、真机 4/4 [10]==[16]，
-三套证据互相矛盾，本工具不推导、要求调用方传入观测值）；
+[10]=libIncite[0x804500] 低字节（进程盐；GOT 0x51A418 → incite 0x39C0 → 0x501F70，
+6.44.5 真机实测 0x804500=0x477 → 0x77）；
+[11]=栈盐（高 4 位=栈地址派生的 3 位十进制个位，低 4 位=0x381848 返回值高 4 位）；
 [16]=InfoGather.aa 静态字节（需真实 JavaVM，harness 桩值 0x11）。
+[10..11] 都不是 aa：6.44.0 oracle 22 组恒为 a0 00 而 [16]=00（证据见 evidence/cs-native-6445.txt §6）。
 
 PERM 映射（用 22 组 oracle 与 3 组 harness 向量复核）：w="%08x" % ts_sec，
 p1=bytes.fromhex("".join(w[i] for i in PERM1))，m2 的 ys="".join(w[i] for i in PERM2)，
@@ -38,7 +40,8 @@ BYTE_NOTES = [
     "[0] 常量 0x02",
     "[1] counter 注入（进程态）",
     "[2..9] m1/p1 交错（可复算）",
-    "[10..11] 注入（UNVERIFIED，不可推导）",
+    "[10] libIncite[0x804500] 低字节（进程盐，6.44.5 真机 0x77）",
+    "[11] 栈盐：var_A8[2] 数字<<4 | sub_4DB5A0() 高 4 位",
     "[12..15] m2（可复算）",
     "[16] aa 注入（InfoGather.aa）",
     "[17] counter^0x23",
@@ -75,7 +78,7 @@ def _check_counter(counter):
 
 def _check_salt2(salt2):
     if salt2 is None:
-        raise CsInputError("[10..11] 语义 UNVERIFIED、不可推导：必须传 salt2=观测字节（2 字节）")
+        raise CsInputError("salt2=cs[10..11] 不可复算（[10]=libIncite[0x804500] 进程盐、[11]=栈盐）：必须传观测字节（2 字节）")
     if isinstance(salt2, int):
         if not 0 <= salt2 <= 0xFFFF:
             raise CsInputError("salt2 整数必须是 0-0xFFFF：%r" % (salt2,))
@@ -268,7 +271,7 @@ def cmd_selftest(args):
         print("向量来源: 内置（与 %s §5 同源；文件缺失或无表格）" % NATIVE_EVIDENCE)
     print("算法口径: PERM1=%s PERM2=%s SEC_A=%s SEC_B=%s；无 bswap32"
           % (PERM1_STR, PERM2_STR, SEC_A.decode(), SEC_B.decode()))
-    print("注入项: [1] counter、[10..11] 观测、[16] aa（UNVERIFIED，不可推导）")
+    print("注入项: [1] counter、[10] incite[0x804500] 进程盐、[11] 栈盐、[16] aa（均需观测）")
     ok = 0
     for idx, (ts, q, h, cs) in enumerate(vectors, 1):
         if check_vector(idx, ts, q, h, cs):

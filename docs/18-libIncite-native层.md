@@ -130,6 +130,22 @@ dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT �
 
 `nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义待补（`nativeAd` 已注册但无 Java 调用点；`docs/16` §6 提到的 `sub_501208`/`sub_505774`/`sub_505C54` 是否写 `0x7FB510` 尚未复核，**UNVERIFIED**）。
 
+### 2.7 `0x804500`：`cs[10]` 的进程盐来源（2026-12-10 新增）
+
+`sub_501F70`（`0x501F70`）返回 `*(uint8_t*)0x804500`：
+
+```asm
+501f84  adrp x10,#0x804000
+501f8c  ldrb w0,[x10,#0x500]
+501fa8  ret
+```
+
+`libsoulpower` 的 `SoulPowerful.h` 用 GOT `0x51A418` 间接调用它：真机 GOT = `libIncite base+0x39C0`，`0x39C0` 是 thunk（`bl 0x2386E0` → `br 0x501F70`）。因此 `cs[10] = *(uint8_t*)0x804500`。
+
+- 6.44.5 真机实测（`/proc/18228/mem`，base `0x7646fe6000`）：`0x804500 = 0x00000477` → `cs[10] = 0x77`；两次不同进程同值，故为**进程级盐**而非随机数。
+- `0x804500` 位于第 3 个 `PT_LOAD`（`va 0x7fde30, filesz 0x1dc0, memsz 0xc6c8`）的 `.bss`，磁盘 `.so` 不含初值；静态扫描无直接 `str/strb` xref，写入路径未闭合（可能在 `sub_501450` 的 `memcpy` 块或 Virbox 初始化代码里）。
+- `cs[11]` 的栈盐来自 `libsoulpower` 的 `0x385584-0x3855E8`（栈地址派生的 3 位十进制）与 `0x381848`（`"/fingerprint/"` URL 解析），与 Incite 无关。完整证据见 `evidence/cs-native-6445.txt` §6。
+
 ## 3 结论
 
 - libIncite 的 JNI 注册表以 `0x7CA318` 为准，**函数边界要按 `sub` 指令切**；IDA 自动分析会把 `0x4DB698` 误扩成包含 `nativeAt`/`nativeIp`/`nativeAb`/`nativeAg`/`nativeBb` 的大函数。

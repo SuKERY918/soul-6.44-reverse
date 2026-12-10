@@ -51,10 +51,10 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 * `[16]` = `GetStaticByteField(FindClass("cn/soulapp/android/soulpower/InfoGather"), "aa")`
   （类名常量 `0x30f546`，字段名 `0x306b85`，签名 `0x304138`）；`[17] = counter ^ 0x23`。
 * 前 16 字节 `hex()` 成 32 字符后回写第 20–23 个字符（即二进制 `[10..11]` 的 4 个 hex 位）：
-  - 2 字符来自 `MEMORY[0x51A418]()` 返回值的 `hex()`；
-  - 1 字符来自一段以栈地址为输入的十进制串的第 3 位；
-  - 1 字符来自 `sub_4DB5A0(...)`（thunk → `0x5102E8` → 镜像 `0x381848`）返回值的 `hex()` 首位。
-  这段与进程/请求相关，同一进程内换 aa 不变，即 12.3 观测到的「进程盐」。
+  - `[10]` = `*(uint8_t*)MEMORY[0x51A418]()`；该 GOT 项在真机指向 **libIncite 的 `base+0x39C0`**，`0x39C0` 是 thunk（`bl 0x2386E0` 后 `br 0x501F70`），`0x501F70` 即 `adrp 0x804000; ldrb w0,[x10,#0x500]; ret` —— 返回 **incite 镜像 `0x804500` 的低字节**。真机实测 `0x804500 = 0x00000477`，故 `[10] = 0x77`（见 §6）。
+  - `[11]` 高 4 位 = `buf[22]` 的 nibble，`buf[22]` 是 `var_A8` 的第 3 个字符；`var_A8` 由 `0x385584-0x3855E8` 从栈地址 `x29-0xa8` 生成 3 位十进制 ASCII（每个数字 `|0x30`）。
+  - `[11]` 低 4 位 = `sub_4DB5A0(...)`（thunk → GOT `0x5102E8` → 镜像 `0x381848`，`"/fingerprint/"` URL 解析）返回值的高 4 位。
+  这两字节随进程/调用栈变化：`[10]` 是进程级盐，`[11]` 是栈级盐；6.44.0 oracle 的 22 组同进程调用恒为 `a0 00`，而跨进程真机样本 `[11]` 取 `17/87/27`。**二者都不等于 `[16]` 的 `aa`**（oracle `[16]=00` 而 `[10]=a0`），详见 §6.3。
 * 返回：`sub_38D3BC(env, buf)` → `NewStringUTF`，所以 `CS` 是 18 字节的 **36 字符 hex 串**。
 
 ## 3. 校验过的常量地址
@@ -98,7 +98,101 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 * `[2..9]`：m1 = `d1e9fb7a`（sb2=abc）/ `d2aa8bfb`（sb2=abd），p1 = `fbfef6a0`（ts=...fa）/ `b0f6fefb`（ts=...fb），交错一致；
 * `[12..15]`：`8e0d580a`（ts=1796210426）/ `46566415`（ts=1796210427），与 `md5(sb3 + PERM2重排 + "kG@yGB9")` 一致；
 * `[16]` = 0x11（桩值 aa）、`[17]` = 0x8c（counter 0xaf ^ 0x23）；
-* `[10..11]` 每次调用都变（进程/栈标记），服务端不可校验；
+* `[10..11]` = `a6 28` / `3a 68` / `87 78`，**harness 的 cave 桩没有生效**：镜像里 `0x51A418` 这一 GOT 项未按真机重定位（值为 0），`0x38515C` 的 `cbz x8` 因此跳过 `blr x8`，`w0` 保留 `strtol(var_A8)` 的结果（0–999），hex 回写后就是观测到的 `a6/3a/87`。**harness 的 `[10..11]` 不能反推真机语义**，真机语义见 §6。
 * `ts = 0` 时返回空串，与 `ctx == NULL || ts == 0 -> NewStringUTF("")` 一致。
 
 结论：6.44.5 的 `h` 实现与 12.3/12.4 的 18 字节公式完全一致，12.4.3 的残差只可能来自 sb3 入参。
+
+## 6 `[10..11]` 的闭合（真机内存 + GOT 实测，2026-12-10）
+
+### 6.1 GOT 解析链
+
+6.44.5 真机（pid 18228，`libIncite.so` 基址 `0x7646fe6000`）读 GOT：
+
+* `libsoulpower.so` 基址 `0x77b9839000`，`0x51A418` 槽内容 = `0x7646fe99c0`。
+* `0x7646fe99c0 - 0x7646fe6000 = 0x39C0` → GOT 指向 **libIncite 的 `0x39C0`**。
+* `0x39C0`（thunk）：`stp x29,x30,[sp,#-0x10]!; stp x0,x1,[sp,#-0x10]!; bl 0x2386E0; ldp x0,x1,[sp],#0x10; ldp x29,x30,[sp],#0x10; adrp x16,#0x501000; add x16,x16,#0xF70; br x16`。
+* `0x501F70` 反汇编（完整）：
+  ```
+  501f70  sub sp,sp,#0x20
+  501f74  stp x29,x30,[sp,#0x10]
+  501f78  add x29,sp,#0x10
+  501f7c  mrs x8,tpidr_el0
+  501f80  ldr x9,[x8,#0x28]
+  501f84  adrp x10,#0x804000
+  501f88  str x9,[sp,#8]
+  501f8c  ldrb w0,[x10,#0x500]      ; w0 = *(uint8_t*)0x804500
+  501f90  ldr x8,[x8,#0x28]
+  501f94  ldr x9,[sp,#8]
+  501f98  cmp x8,x9
+  501f9c  b.ne #0x501fac
+  501fa0  ldp x29,x30,[sp,#0x10]
+  501fa4  add sp,sp,#0x20
+  501fa8  ret
+  ```
+
+### 6.2 真机内存实测
+
+零注入读 `/proc/18228/mem`（`dd if=/proc/18228/mem bs=1 iflag=skip_bytes,count_bytes skip=508005623008 count=96`，skip 即 `0x76477EA4E0` = `base+0x8044E0`）：
+
+```
+8044E0: 70 7a 2e 6e 7c 68 76 2e 63 7c 00 00 00 00 00 00   "pz.n|hv.c|"
+8044F0: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+804500: 77 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00   int 0x477
+804510: 02 00 00 00 00 00 00 00 e8 3c 43 55 76 00 00 00
+```
+
+* `0x804500 = 0x00000477` → `*(uint8_t*)0x804500 = 0x77`，即 `[10] = 0x77`。
+* 该值在两次不同进程（dump 时的 `0x73E3B66000` 基址与当前 `0x7646fe6000`）都是 `0x477`，不是逐进程随机。
+* `0x804500` 属 `libIncite.so` 第 3 个 `PT_LOAD`（`va 0x7fde30, filesz 0x1dc0, memsz 0xc6c8`）的 `.bss` 段（`va ≥ 0x7ffbf0`），磁盘 `.so`（`0x2D3308` B）中不含其初值 —— 运行时写入，静态无直接 `str/strb` xref（间接写路径未闭合）。
+
+### 6.3 `[10]`/`[11]` 不是 `aa`
+
+* 6.44.0 oracle（`evidence/cs-oracle.txt`）22 组同进程调用 `[10..11]` 恒为 `a0 00`，而 `[16] = aa = 0x00`：`[10]=0xa0 ≠ aa`。
+* 6.44.0 真机 4 条样本（`evidence/cs-samples.txt`）`[10]` 分别 `0x11/0x11/0x11/0x77`，`[11]` 分别 `0x17/0x87/0x87/0x27` —— 跨进程变化、进程内稳定，符合「`[10]` 进程盐 + `[11]` 栈盐」。
+* 因此 `cs-samples.txt` 里「idx10 = idx16 = aa，实锤」的注释是巧合误判，应以本文档为准。
+* `[11]` 高 4 位由 `var_A8[2]`（栈地址派生的十进制个位）给出、低 4 位由 `0x381848` 返回值高 4 位给出，故不同调用即变；服务端不可能逐字节校验这两字节（6.44.0 样本 `[11]` 每次都不同仍被接受）。
+
+## 7 `[16]`（aa）状态机与 cs 入口（6.44.5 jadx 树实证，2026-12-10）
+
+### 7.1 `InfoGather.aa` 是采集状态字
+
+`_work/jadx/sources/cn/soulapp/android/soulpower/InfoGather.java`（6.44.5 树，共 459 行）：
+
+* `:10` 声明 `public static volatile byte f120494aa = 0;`（源码名 `aa`）。
+* `:261-266` `h()`：`byte[] bArr = {aa}; c.b(..., bArr); aa = bArr[0];`
+* `:272-286` `j()`（start gatherAll）：
+  * `aa |= 17`（`0x11`，「开始」）；
+  * `GatherSession.gather_all<perm><uid>` 已为 true 时 `aa |= 119`（`0x77`）并直接 return。
+* `c.java:179` `bArr[0] |= 34`（`0x22`，「组装完成」）；`c.java:186` `bArr[0] |= 68`（`0x44`，「上传成功」）。
+
+状态组合因此是 `0x11 → 0x33 → 0x77`（首次采集）或直接 `0x77`（已采集进程）。
+
+### 7.2 cs 入口：`SoulPowerful.l` → native `h`
+
+* `SoulPowerful.java:68-71`：`l(ctx, ts, Q, H) { t(ctx); return h(ctx, ts, Q, H); }`，`h` 为 native（`:49`）。
+* 调用点共 5 处：`cn/soulapp/android/net/utils/k.java:73`（SignUtils，`jSONObject.put("CS", SoulPowerful.l(...))`）、`cn/soulapp/baseutility/fingerprint/FingerService.java:281`（`put(SIGN, ...)`）、`jy/f.java:153`、`qy/c.java:98`、`r60/b.java:21`。
+* `k.java:22-80` 的 `b(ctx, ua, url, tsMs)` 明确了两串的构造：
+  * `H` = 7 个 header 值按 key 排序后拼接：`tk`、`di`、`sdi`、`aid`、`av`、`at`、`User-Agent`（`k.java:34-42`）；
+  * `Q` = `url.encodedPath()` + `?` + query 按 key 排序、`&` 连接的串（`k.java:44-72`）；
+  * `ts` = `Long.parseLong(tsMs)/1000`（`k.java:26`）。
+
+### 7.3 关键：cs 读的是静态 `aa`，不是 `bArr[0]`
+
+`c.b()` 在 `e(...)` 之前执行了 `bArr[0] |= 0x22`（`c.java:179`），但那只改**局部数组**；静态 `InfoGather.aa` 要等 `c.b` **返回后**才由 `h()` 写回（`InfoGather.java:264`）。而 cs 在 native 里用 `GetStaticByteField(InfoGather, "aa")` 读取（见 §2），取值时刻在 `e(...)` 内部 —— 因此拿到的是 `j()` 设定的值：
+
+* 首次采集进程：`[16] = 0x11`；
+* 已采集进程（`gather_all=true`）：`j()` 先 `|=0x77` 直接 return，`[16] = 0x77`。
+
+`0x33`/`0x55` 只存在于 `bArr` 局部，**不会**出现在 cs 里。这与 6.44.0 真机 4 样本 `[16] = 0x11/0x11/0x11/0x77` 完全一致（前三次首采、第四次已采集），也解释了 6.44.5 真机 `[16]=0x77`。
+
+### 7.4 与 18 字节布局的对应
+
+| 字节 | 来源（6.44.5） |
+|---|---|
+| `[2..9]` | `H`(=`k.b` 的 sb2) → `md5(H+"SoulPowerful")[:4]` = m1；`ts` → `%08x` + PERM1 → p1 |
+| `[10]` | `libIncite[0x804500]` 低字节（见 §6） |
+| `[11]` | 栈盐（见 §6） |
+| `[12..15]` | `Q`(=`k.b` 的 sb3) + PERM2(hex8) + `"kG@yGB9"` → `md5()[:4]` = m2 |
+| `[16]` | `InfoGather.aa` 静态字节（见 §7.3） |
+| `[17]` | counter ^ 0x23 |
