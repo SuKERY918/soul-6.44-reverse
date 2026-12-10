@@ -146,6 +146,15 @@ String cs = SoulPowerful.l(app, (int) (Long.parseLong(at, 16) / 1000), sb3.toStr
 * 该值在两次不同进程（dump 时的 `0x73E3B66000` 基址与当前 `0x7646fe6000`）都是 `0x477`，不是逐进程随机。
 * `0x804500` 属 `libIncite.so` 第 3 个 `PT_LOAD`（`va 0x7fde30, filesz 0x1dc0, memsz 0xc6c8`）的 `.bss` 段（`va ≥ 0x7ffbf0`），磁盘 `.so`（`0x2D3308` B）中不含其初值 —— 运行时写入，静态无直接 `str/strb` xref（间接写路径未闭合）。
 
+**写入侧已定位到 `JNI_OnLoad`**：`sub_501208`（`0x501208-0x501C90`）即 libIncite 的 `JNI_OnLoad`（字符串 `remote_process: JNI_OnLoad started - pid=%d...`、`RegisterEnvDetectionNatives`）。其中
+
+```
+0x5016EC: ADRL X0, aPzNHvC        ; 0x8044E0
+0x5016F0: BL   sub_7C6540         ; thunk → qword_7FC558（memcpy/strncpy 类，3 参）
+```
+
+把一段长度 `v35` 的字符串拷进 `0x8044E0`（运行时该处正是 `"pz.n|hv.c|"`，10 字节）。但 memcpy 只覆盖前 10 字节，`0x804500`（+0x20）的 `0x477` 不是这条 `memcpy` 写的：`0x804500` 全镜像只有 `0x501F70` 一处 code xref（读），写者是经指针间接写入，静态无法定位到 store；同结构 `+0x30`（`0x804510`）运行时有堆指针 `0x7655…3CE8`，说明该结构由初始化期多步填充。故「谁写入 0x477」仍属动态验证项。
+
 ### 6.3 `[10]`/`[11]` 不是 `aa`
 
 * 6.44.0 oracle（`evidence/cs-oracle.txt`）22 组同进程调用 `[10..11]` 恒为 `a0 00`，而 `[16] = aa = 0x00`：`[10]=0xa0 ≠ aa`。
