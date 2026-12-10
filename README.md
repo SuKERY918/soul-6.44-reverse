@@ -163,10 +163,12 @@ python tools/soulcrypt_fp.py selftest             # 4/4
 python tools/collect_crypto.py verify
 python tools/known_keys.py                        # 7/7
 python tools/check_report.py
+python tools/test_check_anchors.py               # 锚点解析规则夹具 14 项，不依赖 jadx 树
 python tools/check_anchors.py                    # 需 _work/jadx/sources，缺则按 SKIP 退出
 ```
 
 缺未入库输入（dump/抓包/设备）时脚本打印明确错误并 `exit 2`，自检按 SKIP 计入，不视为失败。
+CI 见 `.github/workflows/selftest.yml`：push/PR 跑上面的离线部分；手动触发会拉 LFS 样本、装 jadx 重编 6.44.5 树并全量对账锚点。
 
 ## 证据
 

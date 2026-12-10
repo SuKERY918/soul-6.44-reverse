@@ -79,7 +79,8 @@ def find_jadx(arg):
 def java_cmd(kind, path, args):
     if kind == "jar":
         java = shutil.which("java") or "java"
-        return [java, "-Xmx16g", "-cp", str(path), "jadx.cli.JadxCLI"] + args
+        xmx = os.environ.get("JADX_XMX", "16g")
+        return [java, f"-Xmx{xmx}", "-cp", str(path), "jadx.cli.JadxCLI"] + args
     return [str(path)] + args
 
 

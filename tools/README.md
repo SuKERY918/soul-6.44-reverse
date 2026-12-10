@@ -7,8 +7,8 @@
 
 | 类别 | 脚本 | 离线可跑 | 说明 |
 |---|---|---|---|
-| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py`、`check_anchors.py` | ✅ | 前 9 个只依赖入库的 `evidence/`、`docs/`、`README.md`；`check_anchors.py` 额外需要 `_work/jadx/sources`（缺则 `exit 2` 计 SKIP） |
-| 反编译 | `jadx_build.py` | ⚠️ 需 `samples/Soul_6.44.5.apk` | 一键产出 `_work/jadx/sources` 与 `_work/jadx/build.json`（`--force` 重解析、`--keep` 保留旧树） |
+| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py`、`test_check_anchors.py`、`check_anchors.py` | ✅ | 前 10 个只依赖入库的 `evidence/`、`docs/`、`README.md`、`tests/anchors/`；`check_anchors.py` 额外需要 `_work/jadx/sources`（缺则 `exit 2` 计 SKIP） |
+| 反编译 | `jadx_build.py` | ⚠️ 需 `samples/Soul_6.44.5.apk` | 一键产出 `_work/jadx/sources` 与 `_work/jadx/build.json`（`--force` 重解析；`JADX_XMX` 调堆上限，默认 16g） |
 | 离线提取 | `keys.py`、`extract_puts.py`、`gen_fields.py` | ⚠️ 需未入库 jadx 源 | 默认找 `jadx_src/sources`（6.44.0 记录口径）；6.44.5 的 jadx 树在 `_work/jadx/sources`，用 `--src` 指定 |
 | 需未入库输入 | `verify_collect_body.py`（`--dir` 指 `dyn/` 抓包）、`relocs.py`（`--so` 指磁盘 `libsoulpower.so`）、`sym_at.py`、`entropy.py`、`arm64_xref.py`、`jni_scan.py`、`jnitab.py`、`jnitab2.py`、`mkelf_gen.py`、`dexstrings.py` | ⚠️ | 缺输入时打印明确错误并 `exit 2`，不静默空跑 |
 | 需设备 | `mem_dump.py`（root 直读 `/proc/<pid>/mem`，adbd 可用 + `su`）、`fr_probe.py`（frida-server + 目标进程） | ❌ | 无设备时在自检里按 SKIP 计 |
@@ -49,6 +49,12 @@ python tools/check_anchors.py --json          # 机器可读：checks/problems/w
 `` `路径:N` → `Cls.method(` `` 映射行（校验目标行确有该方法调用），以及紧跟在锚点后的简写 `` `:N` ``
 （取同行/前文最近的类；若前面是「旧锚 →」则取旧锚的类）。
 
-判定口径：区间端点必须存在且非空行；`原`/`基线为`/`6.44.x`/`→`/`改为` 等标记后的旧值按历史值跳过；
+判定口径：区间端点必须存在且非空行；`原`/`基线为`/`旧文档`/`6.44.x`/`→`/`改为` 等标记后的旧值按历史值跳过；
 全文首 6 行含 `check_anchors: skip` 的文档整篇跳过（用于锚点仍基于旧树的勘误记录）。
 同名类多份时按「文档行是否写了全路径 → 行号是否落在文件内 → 上下文栈」排序，并列才报 ambiguous。
+
+解析规则本身有夹具回归：`tests/anchors/` 是一棵假源码树 + 两组文档（合法锚点、越界/空行/同名类/行数声明/skip），
+`python tools/test_check_anchors.py` 用 `--src tests/anchors/sources --docs-dir tests/anchors/good/docs` 断言 14 项，
+不依赖 jadx 树与 APK；`--docs-dir` 就是为此加的（默认仍扫仓库根 README + `docs/` + `analysis/`）。
+`.github/workflows/selftest.yml` 在 push/PR 上跑离线自检；手动触发时额外拉 LFS 样本、下载 jadx 1.5.6
+反编译（按 LFS OID 缓存 `_work/jadx`）并跑全量锚点对账。

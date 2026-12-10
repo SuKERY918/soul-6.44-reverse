@@ -1,0 +1,58 @@
+name: selftest
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  offline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 依赖
+        run: python -m pip install --disable-pip-version-check pycryptodome
+      - name: 自检（离线可跑部分）
+        run: python tools/run_selftests.py
+      - name: 文档结构
+        run: python tools/check_report.py
+
+  anchors:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      JADX_XMX: 6g
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: LFS OID
+        id: apk
+        run: echo "oid=$(git lfs ls-files -l | head -1 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: tree
+        with:
+          path: _work/jadx
+          key: jadx-tree-${{ steps.apk.outputs.oid }}
+      - name: 拉取样本
+        if: steps.tree.outputs.cache-hit != 'true'
+        run: git lfs pull --include "samples/Soul_6.44.5.apk"
+      - name: 安装 jadx
+        if: steps.tree.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.6/jadx-1.5.6.zip
+          unzip -q jadx.zip -d "$RUNNER_TEMP/jadx"
+          echo "JADX_HOME=$RUNNER_TEMP/jadx" >> "$GITHUB_ENV"
+      - name: 反编译
+        if: steps.tree.outputs.cache-hit != 'true'
+        run: python tools/jadx_build.py --threads 4
+      - name: 锚点对账
+        run: python tools/check_anchors.py

@@ -97,6 +97,13 @@ CASES = [
         "stat": re.compile(r"实校验 (\d+) 条"),
         "label": "check_anchors 锚点",
     },
+    {
+        "name": "check_anchors_fixture",
+        "desc": "check_anchors 解析规则夹具自测（纯离线，不依赖 jadx 树）",
+        "args": ["tools/test_check_anchors.py"],
+        "stat": re.compile(r"断言 (\d+) 项"),
+        "label": "check_anchors 夹具",
+    },
 ]
 
 

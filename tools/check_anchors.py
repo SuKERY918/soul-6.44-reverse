@@ -138,18 +138,32 @@ class Source:
         return ranked[0], "score", ranked[:8]
 
 
-def iter_docs(include_analysis=True, only=None):
-    paths = [ROOT / "README.md"]
-    for sub in ("docs", "analysis"):
-        if sub == "analysis" and not include_analysis:
-            continue
-        d = ROOT / sub
-        if d.is_dir():
-            paths.extend(sorted(d.glob("*.md")))
+def iter_docs(include_analysis=True, only=None, docs_dirs=None):
+    if docs_dirs:
+        paths = []
+        for sub in docs_dirs:
+            d = (Path(sub) if Path(sub).is_absolute() else ROOT / sub)
+            if d.is_file():
+                paths.append(d)
+            elif d.is_dir():
+                paths.extend(sorted(d.glob("*.md")))
+    else:
+        paths = [ROOT / "README.md"]
+        for sub in ("docs", "analysis"):
+            if sub == "analysis" and not include_analysis:
+                continue
+            d = ROOT / sub
+            if d.is_dir():
+                paths.extend(sorted(d.glob("*.md")))
     only_name = Path(only).name if only else None
+    seen = set()
     for p in paths:
-        if p.is_file() and (only is None or p.name == only_name or p.name.startswith(only_name)):
-            yield p
+        if not p.is_file() or p in seen:
+            continue
+        if only is not None and not (p.name == only_name or p.name.startswith(only_name)):
+            continue
+        seen.add(p)
+        yield p
 
 
 def is_historical(line, start, end):
@@ -483,6 +497,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", help="jadx 树 sources 目录")
     ap.add_argument("--only", help="只扫描该文档（按文件名）")
+    ap.add_argument("--docs-dir", action="append",
+                    help="只扫描该目录下的 .md（可多次；默认仓库根 README + docs/ + analysis/）")
     ap.add_argument("--no-analysis", action="store_true")
     ap.add_argument("--no-lines", action="store_true", help="跳过 NNN 行 行数声明校验")
     ap.add_argument("--json", action="store_true")
@@ -505,7 +521,8 @@ def main():
     checks, problems, claims, id_warns = [], [], [], []
     stats = {"anchors": 0, "shorts": 0, "method_refs": 0, "map_refs": 0, "checked": 0,
              "line_claims": 0, "historical": 0, "skipped_docs": 0, "semantic_fail": 0}
-    for path in iter_docs(include_analysis=not args.no_analysis, only=args.only):
+    for path in iter_docs(include_analysis=not args.no_analysis, only=args.only,
+                          docs_dirs=args.docs_dir):
         scan_doc(path, src, checks, problems, claims, stats, id_warns if args.ids else None)
     if args.no_lines:
         claims = []
