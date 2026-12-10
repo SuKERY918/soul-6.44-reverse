@@ -90,6 +90,13 @@ CASES = [
         "stat": None,
         "label": "check_report",
     },
+    {
+        "name": "check_anchors",
+        "desc": "docs 源码锚点 file:line 与 jadx 树对账（需 _work/jadx/sources）",
+        "args": ["tools/check_anchors.py"],
+        "stat": re.compile(r"实校验 (\d+) 条"),
+        "label": "check_anchors 锚点",
+    },
 ]
 
 

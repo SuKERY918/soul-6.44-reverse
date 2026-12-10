@@ -1,5 +1,9 @@
 # Soul App 6.44.0 native 库静态分析报告：libsoulpower.so / libIncite.so
 
+<!-- check_anchors: skip -->
+
+本文锚点基于 6.44.0 的 jadx 树（未入库），行号不参与 `tools/check_anchors.py` 校验。
+
 ## 状态（2026-12-10）：本文为早期分析产物，部分被 docs/16-22 与 docs/23 取代，以 docs/23 为准
 
 > 总表见 `docs/23-核验与修订总表.md`（§23.4 各章索引、§23.7 改动清单）。

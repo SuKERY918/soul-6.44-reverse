@@ -114,6 +114,8 @@ tools/soulcrypt_fp.py           指纹体 g/h：构造、加密、解密（selft
 tools/known_keys.py             4 组 DES 密钥往返与围栏 sign 断言
 tools/gen_evidence_login.py     生成/校验 evidence/ 4 份 6.44.0 证据（--check）
 tools/check_report.py           README/docs 表格列数、相对链接、路径引用检查
+tools/check_anchors.py          docs 源码锚点 file:line 与 jadx 树逐行对账（需 _work/jadx/sources）
+tools/jadx_build.py             一键反编译 samples/Soul_6.44.5.apk → _work/jadx/sources + build.json
 tools/cs_oracle_from_evidence.py 由 evidence/cs-oracle.txt 重建 cs-oracle.json
 tools/keys.py                   jadx 源逐类 put 键提取（--src/--out）
 tools/extract_puts.py           抽取 put(k, v)（--src/--out）
@@ -138,7 +140,7 @@ tools/native_harness/           dump → 镜像拼装 → 设备内直接执行 
 
 | 类别 | 内容 |
 |---|---|
-| ✅ 离线可复算 | `cs` 12 字节公式（harness 3/3 + oracle 22/22 回归）、SoulCrypt 指纹体 AES、DES 密钥表与围栏 `sign`、采集通道 sign/AES 向量、证据文件与内置内容对拍、JNI 表 7 组 67 条计数、README/docs 引用一致性 |
+| ✅ 离线可复算 | `cs` 12 字节公式（harness 3/3 + oracle 22/22 回归）、SoulCrypt 指纹体 AES、DES 密钥表与围栏 `sign`、采集通道 sign/AES 向量、证据文件与内置内容对拍、JNI 表 7 组 67 条计数、README/docs 引用一致性、docs 源码锚点逐行对账（299 条 0 异常） |
 | 📱 需设备 | frida 动态验证（`fr_probe.py`）、真机内存 dump（`mem_dump.py`）、6.44.5 真机补齐 `cs` 全字节/`[10..11]`、登录/封禁/申诉的新抓包（docs/11 §11.9） |
 | 💾 需未入库镜像/源 | `libsoulpower` 6.44.5 解密镜像（native_harness 全链路、`relocs.py`/`jni_scan`/`sym_at` 地址级复核、`[10..11]` 语义）、磁盘 `libsoulpower.so`、`dyn/` 抓包（`verify_collect_body.py`）、6.44.0 jadx 全量源（`keys`/`extract_puts`/`gen_fields` 6.44.0 口径重生成） |
 | ❓ UNVERIFIED | `cs` 的 `[1]`/`[10..11]`/`[16]` 语义与取值来源；`[10]` 与 `aa` 同值机制；6.44.0 四样本 `[12..15]` 残差（缺 Q/pageId）；harness 三向量 `[10..11]` 与真机/oracle 的矛盾；native 地址级结论（05、16–22）；`aa` 与 `nib` 状态字（`0x7FB518`）关系 |
@@ -161,6 +163,7 @@ python tools/soulcrypt_fp.py selftest             # 4/4
 python tools/collect_crypto.py verify
 python tools/known_keys.py                        # 7/7
 python tools/check_report.py
+python tools/check_anchors.py                    # 需 _work/jadx/sources，缺则按 SKIP 退出
 ```
 
 缺未入库输入（dump/抓包/设备）时脚本打印明确错误并 `exit 2`，自检按 SKIP 计入，不视为失败。

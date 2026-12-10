@@ -77,13 +77,16 @@ InfoGather.u(...)
   f120501g = RunEnv.getRunEnv(iB);
 
 InfoGather.C(RunEnv) → EnvDetection.h(runEnv.getType())
-InfoGather:441 → EnvDetection.b(ctx, 0)   // nativeAc → is_have_hm
-InfoGather:460 → EnvDetection.c(ctx, 1)   // nativeAe
-soulpower/c.java:99  → EnvDetection.j() == a() == nativeAb()  → 字段 is_have_hm
-soulpower/c.java:179 → EnvDetection.f() == nativeBb()         → 字段 nib
-soulpower/c.java:197 → EnvDetection.d("java_tee_data")        → nativeAg
-soulpower/e.java:59  → EnvDetection.i(ctx, s.c(), i11)        → nativeIp
-soulpower/f.java:25  → EnvDetection.g()                       → UploadManager URL
+InfoGather:116 → EnvDetection.h(runEnv.getType())   // nativeInit
+InfoGather:363 → EnvDetection.h(iB)                // RunEnv.getType()
+InfoGather:416 → EnvDetection.b(ctx, 0)            // nativeAc → is_have_hm
+InfoGather:435 → EnvDetection.c(ctx, 1)            // nativeAe
+InfoGather:175 → EnvDetection.d("java_applist")
+soulpower/c.java:64  → EnvDetection.j() == a() == nativeAb()  → 字段 is_have_hm
+soulpower/c.java:144 → EnvDetection.f() == nativeBb()         → 字段 nib
+soulpower/c.java:162 → EnvDetection.d("java_tee_data")        → nativeAg
+soulpower/e.java:53  → EnvDetection.i(ctx, s.c(), i11)        → nativeIp
+soulpower/f.java:27  → EnvDetection.g()                       → UploadManager URL（`:14` 另有一处）
 ```
 
 `RunEnv` 定义：

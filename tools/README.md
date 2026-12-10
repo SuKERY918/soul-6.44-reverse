@@ -7,7 +7,8 @@
 
 | 类别 | 脚本 | 离线可跑 | 说明 |
 |---|---|---|---|
-| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py` | ✅ | 只依赖入库的 `evidence/`、`docs/`、`README.md` |
+| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py`、`check_anchors.py` | ✅ | 前 9 个只依赖入库的 `evidence/`、`docs/`、`README.md`；`check_anchors.py` 额外需要 `_work/jadx/sources`（缺则 `exit 2` 计 SKIP） |
+| 反编译 | `jadx_build.py` | ⚠️ 需 `samples/Soul_6.44.5.apk` | 一键产出 `_work/jadx/sources` 与 `_work/jadx/build.json`（`--force` 重解析、`--keep` 保留旧树） |
 | 离线提取 | `keys.py`、`extract_puts.py`、`gen_fields.py` | ⚠️ 需未入库 jadx 源 | 默认找 `jadx_src/sources`（6.44.0 记录口径）；6.44.5 的 jadx 树在 `_work/jadx/sources`，用 `--src` 指定 |
 | 需未入库输入 | `verify_collect_body.py`（`--dir` 指 `dyn/` 抓包）、`relocs.py`（`--so` 指磁盘 `libsoulpower.so`）、`sym_at.py`、`entropy.py`、`arm64_xref.py`、`jni_scan.py`、`jnitab.py`、`jnitab2.py`、`mkelf_gen.py`、`dexstrings.py` | ⚠️ | 缺输入时打印明确错误并 `exit 2`，不静默空跑 |
 | 需设备 | `mem_dump.py`（root 直读 `/proc/<pid>/mem`，adbd 可用 + `su`）、`fr_probe.py`（frida-server + 目标进程） | ❌ | 无设备时在自检里按 SKIP 计 |
@@ -32,3 +33,22 @@ python tools/run_selftests.py --list   # 列出用例
 ```
 
 状态口径：`PASS`=exit 0，`SKIP`=exit 2（缺未入库输入/设备），`FAIL`=其他非零退出。
+
+## 文档锚点对账（`check_anchors.py`）
+
+`docs/*.md` 里大量 `` `Cls.java:行号` `` 声明，换版本后容易整体失效。`check_anchors.py` 把每条锚点落到 jadx 树上逐行核对：
+
+```bash
+python tools/check_anchors.py                 # 全量；有异常 exit 1
+python tools/check_anchors.py --only 04       # 只查 docs/04-*.md（前缀匹配）
+python tools/check_anchors.py --dump 04       # 打印该篇每条锚点及对应源码行
+python tools/check_anchors.py --json          # 机器可读：checks/problems/warnings
+```
+
+支持形式：`pkg/Cls.java:N`、`pkg/Cls.java:N-M`、`Cls.java:N`、`pkg/Cls:N`（无 `.java`）、
+`` `路径:N` → `Cls.method(` `` 映射行（校验目标行确有该方法调用），以及紧跟在锚点后的简写 `` `:N` ``
+（取同行/前文最近的类；若前面是「旧锚 →」则取旧锚的类）。
+
+判定口径：区间端点必须存在且非空行；`原`/`基线为`/`6.44.x`/`→`/`改为` 等标记后的旧值按历史值跳过；
+全文首 6 行含 `check_anchors: skip` 的文档整篇跳过（用于锚点仍基于旧树的勘误记录）。
+同名类多份时按「文档行是否写了全路径 → 行号是否落在文件内 → 上下文栈」排序，并列才报 ambiguous。

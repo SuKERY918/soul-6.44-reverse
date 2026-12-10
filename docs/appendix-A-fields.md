@@ -342,7 +342,7 @@ z/c.java 生成，共 **43** 键（旧口径 91 条为 6.44.0 计数），见 do
 
 ## a00/k.java（6.44.0）— 标识（13 条）
 
-> 6.44.5 无 a00/k.java；同一份 13 键标识现位于 pz/k.java:151-163（i() 内），键名 e1/e2/m1/m2/d1/d2/c1/o1/s1/s2/a1/a2/bc 与顺序一致，见 docs/02 §2.3。
+> 6.44.5 无 a00/k.java；同一份 13 键标识现位于 pz/k.java:90-110（i() 内），键名 e1/e2/m1/m2/d1/d2/c1/o1/s1/s2/a1/a2/bc 与顺序一致，见 docs/02 §2.3。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -449,7 +449,7 @@ z/c.java 的 frigerprint（has_camera/camera_count/has_flash 等），见 docs/0
 2. `a.java` 节加注：6.44.5 对应 `soulpower/c.java`，而 6.44.5 的 `soulpower/a.java` 是 AppListCollector（268 行、0 put），本节 132 条/行号只对 6.44.0 有效。
 3. `yz/a.java` 节加注：该文件在 6.44.5 反编译失败，无法对照，不构成 6.44.5 证据。
 4. `yz/c.java` 节加注：6.44.5 无此类，frigerprint 改由 `nz/c.java` 生成且共 43 键（旧计数 91 条）。
-5. `a00/k.java`、`a00/s.java` 节加注：6.44.5 无此类，标识 13 键移至 `pz/k.java:151-163`、硬件字段并入 `nz/c.java`。
+5. `a00/k.java`、`a00/s.java` 节加注：6.44.5 无此类，标识 13 键移至 `pz/k.java:90-110`、硬件字段并入 `nz/c.java`。
 6. `FingerService.java` 节加注：6.44.0 行号 320–360 → 6.44.5 为 241–281；`xz/b.java` 节加注：6.44.5 信封在 `soulpower/b.java`，34 条旧口径失效；`uy/f.java` 标题标注 6.44.5 为 `jy/f.java:129`。
 7. 修正 FingerService `sign` 行被截断的取值表达式（原以 `"d` 结尾），补完整调用形态并指向 docs/02 §2.6。
 
