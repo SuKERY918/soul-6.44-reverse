@@ -101,6 +101,8 @@ def check_tree(out):
     n = count_java(src)
     print(f"[jadx_build] 树 {src}：{n} 个 .java（清单 {manifest.get('java_files')}）")
     print(f"[jadx_build] APK {manifest.get('apk')} sha256={manifest.get('apk_sha256')}")
+    if "error_count" in manifest:
+        print(f"[jadx_build] 清单记录反编译失败类 {manifest['error_count']} 个（exit {manifest.get('exit_code')}）")
     ok = n == manifest.get("java_files") and manifest.get("apk_sha256")
     return 0 if ok else 1
 
@@ -148,6 +150,11 @@ def run_build(apk, out, jadx_arg, threads, force, expect):
     elapsed = time.time() - t1
     src = out / "sources"
     n = count_java(src) if src.is_dir() else 0
+    bad = 0
+    if log_path.is_file():
+        log_text = log_path.read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"finished with errors, count: (\d+)", log_text)
+        bad = int(m.group(1)) if m else 0
     manifest = {
         "apk": str(apk.relative_to(ROOT)) if apk.is_relative_to(ROOT) else str(apk),
         "apk_size": size,
@@ -157,21 +164,16 @@ def run_build(apk, out, jadx_arg, threads, force, expect):
         "args": CANONICAL_ARGS + ["-j", str(threads)],
         "sources": str(src.relative_to(ROOT)) if src.is_dir() else "",
         "java_files": n,
+        "error_count": bad,
         "elapsed_sec": round(elapsed),
         "exit_code": code,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "note": "--no-imports 与 docs/ 行号口径一致；改这个参数会让全仓锚点失效",
     }
     (out / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"[jadx_build] exit={code}，{n} 个 .java，用时 {elapsed:.0f}s，清单写入 {out / MANIFEST}")
+    print(f"[jadx_build] exit={code}，{n} 个 .java，失败类 {bad}，用时 {elapsed:.0f}s，清单写入 {out / MANIFEST}")
     if code not in (0, 3):
         return 1
-    bad = 0
-    if log_path.is_file():
-        tail = log_path.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"finished with errors, count: (\d+)", tail)
-        bad = int(m.group(1)) if m else 0
-    print(f"[jadx_build] jadx 自报反编译失败类 {bad} 个（exit 3 属正常）")
     return 0
 
 
