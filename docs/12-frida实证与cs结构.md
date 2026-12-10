@@ -179,7 +179,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 结论：这 4 条样本的 `sb3` 不是纯 path，必然带了抓包未记录的内容（最可能是运行期 query，如 `?bik=…&bi=…`），
 或者样本里 `at` 与 `cs` 的配对来自不同请求。**6.44.5 反编译（12.4.2）+ harness 直调（12.4.4）已证明公式**；
 6.44.0 这 4 条样本的 `[12..15]` 残差原因是 `Q`（sb3）不可得或版本差异，不能据此否定公式，也不得再宣称"18/18 完全一致"。
-闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），或补抓一条带完整 query 的请求行与同一条请求的 `cs`。**MITM 补抓已试并失败**（2026-12-10）：系统 CA 装入 `/system/etc/security/cacerts` 与 `/apex/com.android.conscrypt/cacerts`（`c8750f0d.0`）后 `curl` 经 mitmproxy 验证通过，Soul 全部域名仍 `tlsv1 alert unknown ca`——TLS 校验不走系统 TrustManager，抓不到明文请求。剩余路径只有 kpm/hook 级注入或 App 侧自管校验的逆向。
+闭合方式：in-app hook `SoulPowerful.h` 的入参（受 cENV 反注入限制，见 11.9），或补抓一条带完整 query 的请求行与同一条请求的 `cs`。**MITM 补抓与 uprobe 两条路都已试并失败**（2026-12-10）：系统 CA 装入 `/system/etc/security/cacerts` 与 `/apex/com.android.conscrypt/cacerts`（`c8750f0d.0`）后 `curl` 经 mitmproxy 验证通过，Soul 全部域名仍 `tlsv1 alert unknown ca`——TLS 校验不走系统 TrustManager；内核 uprobe 通道可用（`uprobe_events` 可写）但 `h`（0x38515C）落在磁盘 so 的 bss 区（`filesz=0x204270` 之外，运行时由 Virbox 解密填充），按文件 offset 挂不上。剩余路径只有 kpm 级内核模块配合内存扫描，或逆向 App 自管 TrustManager。
 
 ### 12.4.4 6.44.5 native 实测（harness 直接调用 `h`）
 
