@@ -7,7 +7,8 @@
 
 | 类别 | 脚本 | 离线可跑 | 说明 |
 |---|---|---|---|
-| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py`、`test_check_anchors.py`、`check_anchors.py` | ✅ | 前 10 个只依赖入库的 `evidence/`、`docs/`、`README.md`、`tests/anchors/`；`check_anchors.py` 额外需要 `_work/jadx/sources`（缺则 `exit 2` 计 SKIP） |
+| 自检/断言 | `run_selftests.py`、`cs_spec.py selftest`、`verify_cs_oracle.py`、`verify_cs_device.py --allow-known-residual`、`soulcrypt_fp.py selftest`、`collect_crypto.py verify`、`known_keys.py`、`gen_evidence_login.py --check`、`check_report.py`、`test_check_anchors.py`、`apk_manifest.py --selftest`、`check_anchors.py` | ✅ | 前 11 个只依赖入库的 `evidence/`、`docs/`、`README.md`、`tests/anchors/`、`samples/*.apk`；`check_anchors.py` 额外需要 `_work/jadx/sources`（缺则 `exit 2` 计 SKIP） |
+| Manifest | `apk_manifest.py` | ✅ 需 `samples/Soul_6.44.5.apk` | 纯标准库解析 APK 内二进制 AXML：`--json` / `--markdown` 出表，`--selftest` 断言 docs/15 §15.3.3 的 11 条结论 |
 | 反编译 | `jadx_build.py` | ⚠️ 需 `samples/Soul_6.44.5.apk` | 一键产出 `_work/jadx/sources` 与 `_work/jadx/build.json`（`--force` 重解析；`JADX_XMX` 调堆上限，默认 16g） |
 | 离线提取 | `keys.py`、`extract_puts.py`、`gen_fields.py` | ⚠️ 需未入库 jadx 源 | 默认找 `jadx_src/sources`（6.44.0 记录口径）；6.44.5 的 jadx 树在 `_work/jadx/sources`，用 `--src` 指定 |
 | 需未入库输入 | `verify_collect_body.py`（`--dir` 指 `dyn/` 抓包）、`relocs.py`（`--so` 指磁盘 `libsoulpower.so`）、`sym_at.py`、`entropy.py`、`arm64_xref.py`、`jni_scan.py`、`jnitab.py`、`jnitab2.py`、`mkelf_gen.py`、`dexstrings.py` | ⚠️ | 缺输入时打印明确错误并 `exit 2`，不静默空跑 |
@@ -59,3 +60,18 @@ python tools/check_anchors.py --json          # 机器可读：checks/problems/w
 不依赖 jadx 树与 APK；`--docs-dir` 就是为此加的（默认仍扫仓库根 README + `docs/` + `analysis/`）。
 `.github/workflows/selftest.yml` 在 push/PR 上跑离线自检；手动触发时额外拉 LFS 样本、下载 jadx 1.5.6
 反编译（按 LFS OID 缓存 `_work/jadx`）并跑全量锚点对账。
+
+## APK Manifest 解析（`apk_manifest.py`）
+
+`docs/15` §15.3.3 的 Manifest 结论原先靠 `aapt2 dump xmltree` 手工数。`apk_manifest.py` 用标准库
+（`zipfile` + 手写 AXML 解析）直接从 `samples/Soul_6.44.5.apk` 读二进制 `AndroidManifest.xml`：
+
+```bash
+python tools/apk_manifest.py              # 摘要：包名/版本/sdk/权限数/queries/组件/导出数
+python tools/apk_manifest.py --markdown   # 生成 docs/15 那张表
+python tools/apk_manifest.py --json       # 全量：权限清单、meta-data、queries 包名等
+python tools/apk_manifest.py --selftest   # 断言 docs/15 的 11 条结论（缺 APK 时 exit 2 → SKIP）
+```
+
+断言覆盖：包名、versionName、`<queries>` 542 包、显式导出 71 个、`usesCleartextTraffic`、
+`extractNativeLibs`、`allowBackup`、`QUERY_ALL_PACKAGES`、九个高风险权限、三个设备 ID 服务、`CurrentEnvironment`。

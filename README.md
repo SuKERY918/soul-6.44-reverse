@@ -115,6 +115,8 @@ tools/known_keys.py             4 组 DES 密钥往返与围栏 sign 断言
 tools/gen_evidence_login.py     生成/校验 evidence/ 4 份 6.44.0 证据（--check）
 tools/check_report.py           README/docs 表格列数、相对链接、路径引用检查
 tools/check_anchors.py          docs 源码锚点 file:line 与 jadx 树逐行对账（需 _work/jadx/sources）
+tools/test_check_anchors.py     锚点解析规则夹具回归（20 项断言，纯离线）
+tools/apk_manifest.py           解析 APK 内二进制 AndroidManifest（--selftest 断言 docs/15 §15.3.3）
 tools/jadx_build.py             一键反编译 samples/Soul_6.44.5.apk → _work/jadx/sources + build.json
 tools/cs_oracle_from_evidence.py 由 evidence/cs-oracle.txt 重建 cs-oracle.json
 tools/keys.py                   jadx 源逐类 put 键提取（--src/--out）
@@ -163,7 +165,8 @@ python tools/soulcrypt_fp.py selftest             # 4/4
 python tools/collect_crypto.py verify
 python tools/known_keys.py                        # 7/7
 python tools/check_report.py
-python tools/test_check_anchors.py               # 锚点解析规则夹具 14 项，不依赖 jadx 树
+python tools/test_check_anchors.py               # 锚点解析规则夹具 20 项，不依赖 jadx 树
+python tools/apk_manifest.py --selftest          # Manifest 11 项断言，需 samples/*.apk
 python tools/check_anchors.py                    # 需 _work/jadx/sources，缺则按 SKIP 退出
 ```
 

@@ -104,6 +104,13 @@ CASES = [
         "stat": re.compile(r"断言 (\d+) 项"),
         "label": "check_anchors 夹具",
     },
+    {
+        "name": "apk_manifest",
+        "desc": "APK 内二进制 AndroidManifest 解析与 docs/15 §15.3.3 断言（需 samples/Soul_6.44.5.apk）",
+        "args": ["tools/apk_manifest.py", "--selftest"],
+        "stat": re.compile(r"清单断言 (\d+)/(\d+) PASS"),
+        "label": "apk_manifest",
+    },
 ]
 
 
