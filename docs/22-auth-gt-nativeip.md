@@ -8,6 +8,8 @@
 | libIncite.so | `_work/inc2.bin` 8445952 B(2026-12-09 运行时重 dump) | 0x74107CE000 |
 | libGTNetwork.so | `_work/gt2.bin` 1032192 B(同次) | 0x740E2C4000 |
 
+> 复现状态：UNVERIFIED（缺 `_work/dump/soulpower_image.bin`、`_work/inc2.bin`、`_work/gt2.bin`）。本章地址级/反汇编结论均来自这三份运行时镜像，仓库内已不存在；例外：§1.1 的 Java 调用方与签名（jadx/evidence）、§3.1 的 `0x7410CCEE14 − 0x74107CE000 = 0x500E14` 算术可复核。
+
 ---
 
 ## 一、Authentication 六方法(A)
@@ -16,7 +18,7 @@
 
 | Java | 偏移 | 语义 |
 |---|---|---|
-| `cGetDeviceId(Context)` | 0x3A0858 | **不是设备号**:返回 `Environment.getExternalStorageDirectory().getPath()`,即 `/storage/emulated/0` |
+| `cGetDeviceId()` | 0x3A0858 | 镜像反编译显示取 `Environment.getExternalStorageDirectory().getPath()` 后返回（`/storage/emulated/0`）；但 Java 侧 `Utility.java:331-336` 把返回值直接当设备号使用，与「只返回根目录」矛盾，语义 **UNVERIFIED**（原「不是设备号」断言同此） |
 | `cGenerateDeviceId(String,boolean)` | 0x3A09E8 | 生成设备号并写入 7 条伪装路径(或按 flag=-1 从其中读回) |
 | `cGetSMKEY()` | 0x3A0C24 | 常量 `NvAb7tUJYol6UNoBa5Jt`(0x315436) |
 | `cCheckDeviceId(String,boolean)` | 0x3A0C78 | base64url 规范化 + 结构校验,返回 0 为通过 |
@@ -68,7 +70,7 @@ memcpy(*out, acc, strlen(acc));            // 0x39ECCC–0x39ECDC
 - **flag = -1(读回校验)**:`fopen(path,"rb")` → `fread(tmp,1,0x64)` → `0x39DF60` 校验,取第一段 ≥56 字节的合法 base64url 文本原样返回。
 - **flag ≠ -1(生成并落地)**:`0x39E570` 用 `Build.MODEL` 派生串写入 `acc`,再把 `acc` **以 `"wb"` 覆盖写入全部 7 条伪装路径**,最后把 `acc` 拷给调用方。Java 侧 `cGenerateDeviceId` 把 `w3` 固定为 0(`0x3A0BB4 mov w3,wzr`),所以**线上走的是「生成 + 写入」分支**;`flag=-1` 的读回逻辑供其它调用点恢复设备号。
 
-`cGetDeviceId` 只负责给出根目录 `/storage/emulated/0`;真正的「设备号」由 `Build.MODEL` 派生,并被写到 `.sauth`/`.qzone`/`tencent/log.txt`/`wechat`/三处 `log.txt` 共 7 个伪装位置,卸载重装后仍可从残留目录读回。
+`cGetDeviceId()`（无参，签名以 `evidence/jni-tables.txt:64` 与 jadx `Authentication.java:59` 为准）按图像反编译只返回外部存储根路径；但 Java 侧 `Utility.java:331-336` 把它当设备号（`soulDeviceID`/`W(...)`，仅在空或 48 个 0 时回退），因此「只返回 `/storage/emulated/0`」的断言 **UNVERIFIED**，需运行时验证。真正的「设备号」由 `Build.MODEL` 派生,并被写到 `.sauth`/`.qzone`/`tencent/log.txt`/`wechat`/三处 `log.txt` 共 7 个伪装位置,卸载重装后仍可从残留目录读回。
 
 `0x39E570` 内部同样按 `Build.MODEL` → 派生串 → `fwrite` 落地的路径执行;常量区 `0x3041FF` 起依次为 `01234567`、`00:00:00:00:00:00`、`public`,供拼接与占位判定。
 
@@ -93,7 +95,7 @@ if (len(rec) != 0x18) { ... }                    // 第二分支取 [8]/[0x10] �
 else { f0 = rec[8]; f1 = rec[0x10]; 0x39D130(...); }
 ```
 
-返回值语义:`0` 通过,`-1` 长度/解码失败,`-2` 记录过短,`-3` 字段不匹配。因此 `cGenerateDeviceId` 只在**能通过同库 `cCheckDeviceId` 的 56 字节以上 base64url 文本**上取数。
+返回值语义:`0` 通过,`-1` 长度/解码失败,`-2` 记录过短,`-3` 字段不匹配。`docs/19` §1.4 也列出 `0/-1/-2` 但未给语义；`-3` 在本节伪代码中没有触发路径（`0x39D130` 的失败分支未展开），故 `-3` 与返回值语义对齐为 **UNVERIFIED**。因此 `cGenerateDeviceId` 只在**能通过同库 `cCheckDeviceId` 的 56 字节以上 base64url 文本**上取数。
 
 ### 1.3 cGetSmId
 
@@ -168,7 +170,7 @@ if (v < 28)  goto 0xEFA38;                        // **SDK < 28 (Android 9) 全�
 
 ### 3.1 结论:不是 VM,是壳加密的函数体
 
-旧记「nativeIp thunk → `0x264E14`,`[anon:.bss]` 可执行段,内容 `a2 85 cd 7f …` 非 AArch64」——**`0x264E14` 只是 IAT 静态初值**,运行期由壳改写。本次运行时镜像给出真实值:
+旧记「nativeIp thunk → `0x264E14`,`[anon:.bss]` 可执行段,内容 `a2 85 cd 7f …` 非 AArch64」——旧记本身未入库快照，无法复核；「`0x264E14` 只是 IAT 静态初值、运行期由壳改写」这一解释亦 **UNVERIFIED**（缺改写前快照）。本次运行时镜像给出真实值:
 
 ```
 偏移 0x7FC9F0 处 IAT 目标 = 0x7410CCEE14
@@ -243,4 +245,13 @@ python tools/_sp_reg.py _work/inc2.bin 0x500e14 0x501000
 
 - frida-server 17.30.0(arm64)已推至设备 `/data/local/tmp/frida-server`,`su -c … -D` 可列进程;但 `attach`/`spawn` 注入后进程即被 cENV 反调试终结(`frida.TransportError: agent connection closed unexpectedly`),因此本轮全部改为 **dd 读 `/proc/<pid>/mem`** 的零注入路线。
 - 新增工具:`tools/fr_probe.py`(frida 能力探测,结论如上)、`tools/_gt_str2.py`(adrp+add 字符串引用扫描,已在 libGTNetwork 上用)。
-- 复核用的运行时镜像:`_work/gt2.bin`、`_work/inc2.bin`;初始镜像 kept 在 `_work/dump/`。
+- 复核用的运行时镜像:`_work/gt2.bin`、`_work/inc2.bin`;初始镜像 kept 在 `_work/dump/`。当前仓库内这些镜像均已缺失（见文首复现状态）。
+
+## 修订记录（2026-12-10）
+
+1. §1 表：`cGetDeviceId(Context)` 更正为 `cGetDeviceId()`（无参），与 `evidence/jni-tables.txt:64`、jadx `Authentication.java:59`、`docs/19` 一致。
+2. §1 表与 §1.1：删除「不是设备号 / 只返回 `/storage/emulated/0`」的断言，改标 UNVERIFIED 并给出 Java 调用方反证（`Utility.java:331-336` 把返回值当设备号）。
+3. §1.2：`0/-1/-2/-3` 语义与 `docs/19` §1.4 对齐（19 未给语义），`-3` 无触发路径标 UNVERIFIED。
+4. §3.1：旧记「`0x264E14` 只是 IAT 静态初值、运行期由壳改写」标 UNVERIFIED（缺改写前快照）。
+5. 文首新增复现状态：`soulpower_image.bin`、`inc2.bin`、`gt2.bin` 均缺失，地址级结论无法在仓库内复核；§四同步该说明。
+

@@ -8,12 +8,14 @@
 | `nativeGetGbHost()` 返回**完整上报 URL**（含 `/api/risk_data/report`，无 query） | fn `0x4DB4F4` → `0x4CAA40`，`CMP W0,#2` + `CSEL` |
 | 环境标志 `RunEnv`：`PROD(0)`/`GRAY(1)`/`TEST(2)`；**只有 TEST 走灰度域名** | `Utility.B()` = `RunEnv.getType()`；`nativeInit(i11)` 把该值写进 `0x7FB510` 指向的字节 |
 | `nativeAc()` = `Java_EmulatorCheck`，载荷 76 字节在 `0x7FE079`，运行时 `(b-2)^0x83` 解密 | `sub_4D348C` 以 `mmap(NULL,76,3,33,-1,0)` 取出、`mprotect(...,7)`、执行、`ret<3` 判异常 |
-| `nib` = 上报状态位域，**成功 `|=0x44`、失败 `|=0x88`**，最多重试 3 次、间隔 10 s | `sub_505774`：`__stxr(v21\|0x88,...)` / `__stxr(v22\|0x44,...)` |
+| `nib` = 上报流程状态字节（`0x11` 开始采集 / `0x22` 报文组装 / `0x44` 成功 / `0x88` 失败，按位 OR；与 `docs/02` 字段表、`docs/15` §15.4.4 同口径），最多重试 3 次、间隔 10 s | `sub_505774`：`__stxr(v21\|0x88,...)` / `__stxr(v22\|0x44,...)`；`nativeBb` 只读取该字节 |
 | 模拟器/云手机检测覆盖 12 家（红手指、蓝叠、VBox、Droid4x、MicroVirt、Nox、QEMU、ttVM、Windroy、Yiwan、Anbox、OpenVMI） | `sub_4CBEFC` 内 40+ 路径常量 |
 | libIncite 自带 XOR 0x34 字符串加密，内嵌与 Java 层**同一套** AES/DES 密钥 | 解密出 `L8rFMb79q.-mCZsi`、`aTACefKpu2Z-im-i`、`soulapp123!@#` |
-| libGTNetwork 仍 VM 化，`Hi.bth()` 实现不可静态直读 | `JNI_OnLoad` `0xBF080` → `b 0xC6C68` → Virbox dispatcher |
+| libGTNetwork 仍 VM 化，JNI 注册在 VM 里；`Hi.bth()` 的注册在 libsoulpower（镜像 `0x3867C8`），磁盘静态不可直读 | `JNI_OnLoad` `0xBF080` → `b 0xC6C68` → Virbox dispatcher；Hi 见 `docs/17` §2.2 |
 
 样本：`samples/Soul_6.44.5.apk`；设备：PLQ110 / Android 17 / arm64。
+
+> 复现状态：UNVERIFIED（缺 `_work/dump/incite_image.bin`、`_work/dump/gt_image.bin`、`_work/dump/soulpower_image.bin`、`_work/dump/nativeAc_76.bin`）。§1–§9 的地址级结论均来自这些运行时镜像/落盘产物，仓库内已缺失；例外：§10 的 GT 导出符号可由磁盘 `_work/apk_libs/libGTNetwork.so` 的 `.dynsym` 复核（`GetBlLock 0x4F720`、`JNI_OnLoad 0xBF080`、`StartGhost 0x2F20`、`initEnv 0x3B20`、`vbox 0x6BF68`），§3 的 Java 调用链可用 jadx 复核。
 
 ## 1 取镜像的方法
 
@@ -218,7 +220,7 @@ done: ...
 
 即 `nib` 是**原生上报结果的状态字**：`0x44` = 成功（bit2+bit6），`0x88` = 失败（bit3+bit7），两者可叠加。Java 侧只做 `Integer.toHexString()` 上报，不解释语义。
 
-`0x7FB510` 与 `0x7FB518` 是 GOT 相邻项，分别指向两个 bss 字节。`0x7FB510` 的写者：`nativeInit`（`strb w19,[x8]`）+ `sub_501208`/`sub_505774`/`sub_505C54`；`0x7FB518` 的写者：`sub_504310`/`sub_505774`。
+`0x7FB510` 与 `0x7FB518` 是 GOT 相邻项，分别指向两个 bss 字节。`0x7FB510`（保存 `nativeInit` 写入的 `RunEnv` 字节）已确认写者只有 `nativeInit`（`strb w19,[x8]`）；`sub_501208`/`sub_505774`/`sub_505C54` 是否也写该槽尚未复核，**UNVERIFIED**。`0x7FB518`（`nib` 状态字节）的写者：`sub_504310`/`sub_505774`。
 
 ## 7 模拟器 / 云手机检测面
 
@@ -309,7 +311,7 @@ public static native String bth(long j11, String str);
 public static native String btk();
 ```
 
-唯一调用点 `jadx_src/sources/jy/f.java:272`：
+唯一调用点 `_work/jadx/sources/jy/f.java:238`（`e(long)` 内）：
 
 ```java
 String strA = Hi.a();
@@ -320,7 +322,7 @@ if (TextUtils.isEmpty(strA) ? true : SConfiger.getBoolean(strA, true)) {
 
 失败回退 `Long.toHexString(j11)`。
 
-`bth`/`btk` 在 gt 镜像里对 256 种单字节 XOR 均不可见 → 方法名不是单字节 XOR。下一步要在 `sub_E5CD4` 附近找 `JNIEnv->RegisterNatives`（函数表偏移 `0x6B8`）的调用点。
+`bth`/`btk` 在 gt 镜像里对 256 种单字节 XOR 均不可见 → 方法名不是单字节 XOR；后经镜像确认二者注册在 **libsoulpower**（注册函数 `0x3867C8`，见 `docs/17` §2.2），不在 libGTNetwork。
 
 ## 11 复现脚本
 
@@ -343,11 +345,21 @@ python tools/_dec_emu.py
 ## 12 未决
 
 1. ~~`Hi.bth()` 的 native 实现与变换算法~~ —— 已闭，见 `docs/17-native-Hi注册链与btk密钥.md`（实现位于 libsoulpower `0x3863A0`，`%llx` + 校验位）。
-2. ~~`nativeIp` 的 `upLoadIp` 判定与 `s.c()` 的 IP 上报 URL~~ —— 已闭：`0x264E14` 只是 IAT 静态初值，运行时被壳改写为模块偏移 **`0x500E14`**，该处是合法 AArch64 的 `StartICMP`(字段 `sv`= `init.svc.adbd`、`c1..c6`)，见 `docs/22` 第三节。
+2. ~~`nativeIp` 的 `upLoadIp` 判定与 `s.c()` 的 IP 上报 URL~~ —— 已闭：旧记的模块偏移 `0x264E14` 有误（隐含错误基址 `0x73E3E02000`），按同一 `GOT[0x7FC9F0]=0x73E4066E14` 与正确镜像基址 `0x73E3B66000` 复算为 **`0x500E14`**；该处是合法 AArch64 的 `StartICMP`（字段 `sv` = `init.svc.adbd`、`c1..c6`），见 `docs/22` 第三节。旧记「`0x264E14` 只是 IAT 静态初值、运行时被壳改写」**UNVERIFIED**（缺改写前快照）。
 3. `nativeAt` = `openat` 包装、`nativeAg` = 查 `SConfiger.NEW_ITEMS`、`nativeAb` = 反注入总检，均已闭，见 `docs/18`。
-4. `off_7FB510` 是否会被 `sub_501208` / `sub_505C54` 改写（当前只确认 `nativeInit` 写）。
+4. `off_7FB510` 是否会被 `sub_501208` / `sub_505774` / `sub_505C54` 改写（当前只确认 `nativeInit` 写；与 §6 统一，**UNVERIFIED**）。
 5. `U8rFMc79Y*-mXZQi` 的用途。
 6. cs 真机样本 `[12..15]` 残差的 sb3 实参取证（docs/12 遗留）。
-7. ~~Authentication 设备号算法~~ —— 已闭，见 `docs/22` 第一节（`cGetDeviceId` 只给根目录、`cGenerateDeviceId` 从 7 条伪装 `log.txt` 取回 base64url、`cCheckSimulator` 恒 0、`cGetSmId` = 时间戳 16 字节摘要 hex、`cGetSMKEY` = `NvAb7tUJYol6UNoBa5Jt`）。
+7. ~~Authentication 设备号算法~~ —— 已闭，见 `docs/22` 第一节（`cGetDeviceId` 返回外部存储路径、语义 UNVERIFIED；`cGenerateDeviceId` 从 7 条伪装 `log.txt` 取回 base64url、`cCheckSimulator` 恒 0、`cGetSmId` = 时间戳 16 字节摘要 hex、`cGetSMKEY` = `NvAb7tUJYol6UNoBa5Jt`）。
 8. ~~libGTNetwork `0xE782C` 的 SDK 分支采集~~ —— 已闭，见 `docs/22` 第二节（SDK<28 直接退出；`Build.FINGERPRINT`/`android_id`/`boot_id`/`_id`/`versionName`/`getPackageCodePath`/`/system/fonts`/ABI/`flash.locked`/`%016llx%016llx`，另含预置凭据 `UExRMTEwNjdA…`）。
 9. `0x500398` 的 `c1`–`c6` 与 `0x501208` 线程外发目标（已定位实现，URL/协议未拆）。
+
+## 修订记录（2026-12-10）
+
+1. §0：`nib` 结论由「上报状态位域」统一为「上报流程状态字节」，与 `docs/02` 字段表、`docs/15` §15.4.4 对齐（`0x11/0x22/0x44/0x88`，按位 OR）。
+2. §0：`Hi.bth()` 归属更正为 libsoulpower 注册（镜像 `0x3867C8`），libGTNetwork 的 VM 化结论保留。
+3. 文首新增复现状态：`incite_image.bin`、`gt_image.bin`、`soulpower_image.bin`、`nativeAc_76.bin` 均缺失，§1–§9 地址级结论无法在仓库内复核。
+4. §6：`0x7FB510` 写者口径与 §12 未决项统一——已确认只有 `nativeInit`，`sub_501208`/`sub_505774`/`sub_505C54` 待复核，标 UNVERIFIED；`0x7FB518` 写者为 `sub_504310`/`sub_505774`。
+5. §10：`jy/f.java:272` 更正为 `_work/jadx/sources/jy/f.java:238`；`bth`/`btk` 查找结论更新为「已确认注册在 libsoulpower」。
+6. §12：`nativeIp` 条目更正旧偏移 `0x264E14 → 0x500E14`（旧值隐含错误基址 `0x73E3E02000`），并给「只是 IAT 静态初值」加 UNVERIFIED；`cGetDeviceId` 语义同步 `docs/22`。
+

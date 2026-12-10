@@ -2,7 +2,13 @@
 
 由 `tools/gen_fields.py` 解析 jadx 源码生成并解析同名类中的 `static final String` 常量；`file:line` 为反编译行号，key 仍为 `Class.field` 形式时表示该常量未能在源码中定位（多在未反编译成功的类里）。
 
-## a.java — GLOBLE_BASE extra_data（132 条）
+> **版本与效力声明（2026-12-10 补）**：本附录是 **6.44.0 基线历史产物，不是 6.44.5 的证据**。下表类名/行号/条数均出自 6.44.0 反编译树；6.44.5 已重命名或改行（如 `a.java`→`soulpower/c.java`、`xz/b.java`→`soulpower/b.java`、`uy/f`→`jy/f`、`FingerService.f134597a`→`f134236a`），核对请以 docs/01、docs/02、docs/10 的 6.44.5 锚点为准。
+>
+> **生成链状态（2026-12-10 复核）**：`tools/gen_fields.py` 已参数化为 `--src/--out`（`--src` 默认依次探测 `jadx_src/sources`、`../jadx_src/sources`；`--out` 默认 stdout，不覆盖本文）。仓库内未归档 6.44.0 反编译树，故本附录**当前不能在仓库内重生成**，仅作历史对照；6.44.5 字段以 docs/02 与正文证据为准。
+
+## a.java（6.44.0）— GLOBLE_BASE extra_data（132 条）
+
+> 本节 `a.java` 是 6.44.0 的 GLOBLE_BASE 组装类；6.44.5 对应 soulpower/c.java（344 行，c() 直接 put 与 `b.java` 信封字段分布已变，见 docs/01 §1.4），而 6.44.5 的 soulpower/a.java 是 AppListCollector（268 行、0 个 put）。下文行号/条数仅对 6.44.0 有效。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -139,7 +145,10 @@
 | 131 | 536 | `errType` | `str` |
 | 132 | 537 | `errContent` | `str2` |
 
-## yz/a.java — device_info（88 条）
+## yz/a.java（6.44.0）— device_info（88 条）
+
+> yz/a.java 在 6.44.5 反编译树中反编译失败，无法逐行对照；6.44.5 的 device_info 组装见 docs/02 §2.3（
+z/a.java）。下表不构成 6.44.5 证据。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -232,7 +241,10 @@
 | 87 | 149 | `limit` | `mVarA.c()` |
 | 88 | 150 | `isSupportRequestOAIDPermission` | `mVarA.d()` |
 
-## yz/c.java — frigerprint（91 条）
+## yz/c.java（6.44.0）— frigerprint（91 条）
+
+> 6.44.5 无 yz/c.java；frigerprint 现由 
+z/c.java 生成，共 **43** 键（旧口径 91 条为 6.44.0 计数），见 docs/02 §2.3。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -328,7 +340,9 @@
 | 90 | 603 | `wifiInfo` | `jSONObject2` |
 | 91 | 615 | `str` | `exc.getMessage()` |
 
-## a00/k.java — 标识（13 条）
+## a00/k.java（6.44.0）— 标识（13 条）
+
+> 6.44.5 无 a00/k.java；同一份 13 键标识现位于 pz/k.java:151-163（i() 内），键名 e1/e2/m1/m2/d1/d2/c1/o1/s1/s2/a1/a2/bc 与顺序一致，见 docs/02 §2.3。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -346,7 +360,10 @@
 | 12 | 162 | `a2` | `Utility.v().p()` |
 | 13 | 163 | `bc` | `b(context)` |
 
-## a00/s.java — 硬件（6 条）
+## a00/s.java（6.44.0）— 硬件（6 条）
+
+> 6.44.5 无 a00/s.java；硬件相关字段并入 
+z/c.java 的 frigerprint（has_camera/camera_count/has_flash 等），见 docs/02 §2.3。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -358,6 +375,8 @@
 | 6 | 50 | `usedMem` | `memoryInfo.totalMem - memoryInfo.availMem` |
 
 ## FingerService.java — 指纹体（15 条）
+
+> 下表行号 320–360 为 6.44.0 位置；6.44.5 同一 15 个字段位于 FingerService.java:241/244/247/250/252/255/258/261/264/267/271/272/276/280/281（g() 内，总计 296 行），对照见 docs/02 §2.6。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -375,9 +394,11 @@
 | 12 | 351 | `systemVersionInt` | `deviceBean.systemVersionInt` |
 | 13 | 355 | `mac` | `strB` |
 | 14 | 359 | `wua` | `strG` |
-| 15 | 360 | `sign` | `SoulPowerful.l(context, (int) j11, (str + "/fingerprint/androidUpload") + "?pv=2.0.26.81.18&model=" + deviceBean.model.replaceAll(" ", "").replaceAll("\n", "").trim(), "d` |
+| 15 | 360 | `sign` | `SoulPowerful.l(context, (int) j11, (str + "/fingerprint/androidUpload") + "?pv=2.0.26.81.18&model=" + deviceBean.model.replaceAll(" ", "").replaceAll("\n", "").trim(), "deviceId=…&systemVersionInt=…")`（6.44.5 为 `:281`，H 原文见 docs/02 §2.6） |
 
-## xz/b.java — 信封（34 条）
+## xz/b.java（6.44.0）— 信封（34 条）
+
+> 6.44.5 的 xz/b.java 已不是采集信封类；信封组装现在 soulpower/b.java（161 行，c() 12 键：p/type/uid/aid/sv/appv/dm/sdkv/ts/uuid/did/sdi + d() 9 键），因此本节 34 条与 6.44.5 对不上，见 docs/01 §1.6/§1.7。
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
@@ -416,9 +437,20 @@
 | 33 | 173 | `token` | `str` |
 | 34 | 174 | `sdi` | `Utility.v().t()` |
 
-## uy/f.java — REST 头（2 条）
+## uy/f.java（6.44.0 旧称；6.44.5 为 jy/f.java:129）— REST 头（2 条）
 
 | # | 行 | key | 取值表达式 |
 |---|---|---|---|
 | 1 | 162 | `strC` | `strE2` |
 | 2 | 174 | `strA` | `URLDecoder.decode(strB, "UTF-8")` |
+## 修订记录（2026-12-10）
+
+1. 文首加"版本与效力声明"：本附录为 **6.44.0 基线历史产物，非 6.44.5 证据**；`tools/gen_fields.py` 的源码根与输出路径均失效，生成链不可用（由 tools 维护者修复，失效路径见文首声明）。
+2. `a.java` 节加注：6.44.5 对应 `soulpower/c.java`，而 6.44.5 的 `soulpower/a.java` 是 AppListCollector（268 行、0 put），本节 132 条/行号只对 6.44.0 有效。
+3. `yz/a.java` 节加注：该文件在 6.44.5 反编译失败，无法对照，不构成 6.44.5 证据。
+4. `yz/c.java` 节加注：6.44.5 无此类，frigerprint 改由 `nz/c.java` 生成且共 43 键（旧计数 91 条）。
+5. `a00/k.java`、`a00/s.java` 节加注：6.44.5 无此类，标识 13 键移至 `pz/k.java:151-163`、硬件字段并入 `nz/c.java`。
+6. `FingerService.java` 节加注：6.44.0 行号 320–360 → 6.44.5 为 241–281；`xz/b.java` 节加注：6.44.5 信封在 `soulpower/b.java`，34 条旧口径失效；`uy/f.java` 标题标注 6.44.5 为 `jy/f.java:129`。
+7. 修正 FingerService `sign` 行被截断的取值表达式（原以 `"d` 结尾），补完整调用形态并指向 docs/02 §2.6。
+
+

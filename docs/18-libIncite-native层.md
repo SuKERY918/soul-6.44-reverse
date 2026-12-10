@@ -1,5 +1,7 @@
 # 18 - libIncite native 层：真实 JNI 表、函数分组与反注入清单
 
+> 复现状态：UNVERIFIED（缺 `_work/dump/incite_image.bin`、`_work/inc2.bin`）。本章 JNI 表偏移、函数反汇编与 IAT/GOT 结论均来自缺失的运行时镜像；JNI 表内容与 `docs/15` §15.4.1、`docs/16` §2 的 10 条注册项一致，但无法在仓库内独立复核。
+
 ## 1 真实 JNINativeMethod 表（修正 docs/16）
 
 注册点：`0x4DB934` 起，`FindClass("cn/soulapp/android/Incite/EnvDetection")` @`0x3CB467`，`w3=0xA`（10 条），表从 **`0x7CA318`** 拷到栈。
@@ -36,7 +38,7 @@
 
 `nativeAt(path)` 就是 **`openat(AT_FDCWD, path, O_RDONLY)`**，返回文件描述符供上层读取；失败打 `cENV` 日志。
 
-### 2.2 nativeIp（`0x4DB7AC`）→ thunk → VM
+### 2.2 nativeIp（`0x4DB7AC`）→ IAT thunk → `0x500E14`（StartICMP）
 
 ```asm
 4db7ac  sub sp,sp,#0x30
@@ -45,16 +47,9 @@
 4db7f4  ret
 ```
 
-`0x7C6E70` 是 IAT thunk：`return qword_7FC9F0()`。dump 时 `GOT[0x7FC9F0] = 0x73E4066E14`，即模块偏移 **`0x264E14`**，位于 `[anon:.bss]` 可执行段。
+`0x7C6E70` 是 IAT thunk：`return qword_7FC9F0()`。dump 时 `GOT[0x7FC9F0] = 0x73E4066E14`，镜像基址 `0x73E3B66000`，相减得模块偏移 **`0x500E14`**（旧文本写作 `0x264E14`，是按错误基址 `0x73E3E02000` 复算的结果）。
 
-该处字节：
-
-```
-a2 85 cd 7f c3 b0 1a 80 13 94 c1 7f a3 85 cd 7f
-a2 85 cd 7f bb b0 1a 80 6b 93 c1 7f a3 85 cd 7f ...
-```
-
-不是合法 AArch64 指令流（`a285cd7f` 反复出现 4 次），是**运行时解密的字节码/数据块**。结论：`nativeIp` 的实现被 VM 化，静态路径到此为止；要拿语义需在 `0x264E14` 设硬件断点或在解密后 dump 该页。
+`0x500E14` 起是合法 AArch64（`sub sp,sp,#0xb0` …），即 `StartICMP`：先判 `strBody` 空/超长，再 `std::thread` 起 `0x501208` 做 adb/运行环境探测并外发 `{"sv","c1".."c6"}`，完整语义见 `docs/22` §3。结论更正：`nativeIp` **不是 VM 化点**，而是 IAT 转发 + 异步探测线程；旧「`[anon:.bss]` 不可执行字节码」的判断作废。
 
 ### 2.3 nativeAb（`0x4DB7FC` → `0x4DE790`）反注入综合检测
 
@@ -127,17 +122,19 @@ return v7 == 0
 4db924  and  w0,w8,#0xff
 ```
 
-直接返回 `*GOT[0x7FB518]` 指向的字节。dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）。这是 `nativeInit` 写入的环境标志的镜像字节。
+直接返回 `*GOT[0x7FB518]` 指向的字节。该字节是 **`nib` 流程状态字节**（`docs/02` 字段表、`docs/15` §15.4.4、`docs/16` §6 同口径）：`0x11` 开始采集、`0x22` 报文组装完成、`0x44` 上传成功、`0x88` 失败，按位 OR 后实测出现 `0x33`/`0x77`。写者是 `sub_504310` / `sub_505774`，**不是** `nativeInit` 写的环境标志——`nativeInit` 写的是相邻的 `0x7FB510`（`RunEnv` 字节，见 §2.6）。
+
+dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT 值依赖已缺失的运行时镜像，**UNVERIFIED**。
 
 ### 2.6 nativeAb / nativeAc / nativeAd / nativeAe / nativeInit / nativeGetGbHost
 
-`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 待补。
+`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义待补（`nativeAd` 已注册但无 Java 调用点；`docs/16` §6 提到的 `sub_501208`/`sub_505774`/`sub_505C54` 是否写 `0x7FB510` 尚未复核，**UNVERIFIED**）。
 
 ## 3 结论
 
 - libIncite 的 JNI 注册表以 `0x7CA318` 为准，**函数边界要按 `sub` 指令切**；IDA 自动分析会把 `0x4DB698` 误扩成包含 `nativeAt`/`nativeIp`/`nativeAb`/`nativeAg`/`nativeBb` 的大函数。
 - `nativeAt` = `openat` 包装（可静态看穿）。
-- `nativeIp` = thunk 进 VM 页（`0x264E14`），是 6.44.5 新增的 VM 化点。
+- `nativeIp` = IAT thunk 到 `0x500E14`（`StartICMP` 异步探测线程），不是 VM 化点（见 §2.2、`docs/22` §3）。
 - `nativeAb` = 反注入/反调试总检，字符串清单已完整落盘。
 - `nativeAg` = 用固定 key `common_security_risk_self` 查 `SConfiger.NEW_ITEMS` 的开关判定。
 - `nativeBb` = 读 `0x7FB518` 指向字节。
@@ -152,3 +149,12 @@ python tools\_inc_at.py              # nativeAt/nativeIp/nativeAb/nativeAg/nativ
 python tools\_inc_got.py             # 解析 IAT thunk 与 0x7FB510/0x7FB518
 python tools\_inc_abstr.py           # 提取 nativeAb 字符串清单
 ```
+
+## 修订记录（2026-12-10）
+
+1. §2.2：`nativeIp` 的 IAT 目标偏移由 `0x264E14` 更正为 `0x500E14`（`0x73E4066E14 − 0x73E3B66000`；旧值隐含错误基址 `0x73E3E02000`），并删除「`[anon:.bss]` 非 AArch64 字节码 / VM 化」结论，改为 `StartICMP` 线程调度（与 `docs/22` §3 一致）。
+2. §2.5：`0x7FB518` 语义由「nativeInit 环境标志的镜像字节」更正为 `nib` 流程状态字节（`0x11/0x22/0x44/0x88`），写者 `sub_504310`/`sub_505774`，`nativeInit` 写的是 `0x7FB510`；GOT 值 `0x73E436A502` 标 UNVERIFIED。
+3. §2.6：与 §2.5、`docs/16` §6/§12 统一 `0x7FB510` 写者口径（仅确认 `nativeInit`，其余写者 UNVERIFIED），补充 `nativeAd` 已注册无调用点。
+4. §3：`nativeIp` 结论行同步更正（非 VM 化点）。
+5. 文首新增复现状态：`incite_image.bin`、`inc2.bin` 缺失，地址级结论无法复核。
+

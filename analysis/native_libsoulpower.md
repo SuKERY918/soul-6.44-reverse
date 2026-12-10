@@ -1,5 +1,13 @@
 # Soul App 6.44.0 native 库静态分析报告：libsoulpower.so / libIncite.so
 
+## 状态（2026-12-10）：本文为早期分析产物，部分被 docs/16-22 与 docs/23 取代，以 docs/23 为准
+
+> 总表见 `docs/23-核验与修订总表.md`（§23.4 各章索引、§23.7 改动清单）。
+
+- 已被取代的结论：§1.8「cs 常量静态不可解」、§1.9「AES/DES 密钥未找到 / 静态不可解」、§0 第 4/5 条，已被 `docs/07` §8.6（`getDESV2Key` 静态闭合）、`docs/13`（AES key/IV）、`docs/20`（IM 加密常量）、`docs/22`（Authentication / GT / nativeIp）与 `docs/05`（ELF 元数据复核）改写。
+- 计数口径修正：§0 第 2 条与 §1.3/§1.4 的「4,118 条严格 0x20 定长 thunk、其余 298 条全是数据符号」是 6.44.0 时期自写扫描器的运行期视图口径；当前磁盘 `.dynsym` 实测为 4,729 条符号（`STT_FUNC` 4,416 / `STT_OBJECT` 311 / `NOTYPE` 2），有地址 4,416 条（FUNC 4,119 + OBJECT 297），旧记的 4,118/298 条数与磁盘定义符号基本吻合，但「长度恒 0x20、`bl` 全指 0x37370」无磁盘依据（`st_size==0x20` 的 FUNC 仅 78 条，多为真实 OpenSSL 符号）。该细节标 **UNVERIFIED**，以 `docs/05` §5.1 与 `docs/23` §23.4 为准。
+- 路径口径修正：文中 `D:\workspace\Soul\analysis\…`、`D:\workspace\Soul\extracted\…`、`jadx_src\sources` 及 `analysis/tools/*.py`、`analysis/thunks.csv`、`analysis/thunk_slots.md` 均为 6.44.0 时期的工作路径与附件，当前仓库不存在（`analysis/` 目录只剩本文）；6.44.5 的复现脚本在 repo `tools/`，复现以 `docs/16`–`docs/22` 为准。
+
 - 分析对象
   - `D:\workspace\Soul\extracted\lib\arm64-v8a\libsoulpower.so`（2,309,736 B = 0x233E68）
   - `D:\workspace\Soul\extracted\lib\arm64-v8a\libIncite.so`（2,962,184 B = 0x2D3308）

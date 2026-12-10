@@ -47,6 +47,7 @@ def main():
     for name, key in KEYS.items():
         print("  %-14s %-18r len=%d des_key=%r" % (name, key, len(key), key[:8]))
     print()
+    checks = []
     ts = 1730000000123
     print("fence sign      ts=%d -> %s" % (ts, fence_sign(ts)))
     print("analytics des   'hello' -> %s" % analytics_encrypt("hello"))
@@ -54,11 +55,21 @@ def main():
     print("im des alt      'hello' -> %s" % im_encrypt("hello", "alt"))
     print()
     raw = des_ecb(KEYS["im_des_main"], b"roundtrip")
-    print("roundtrip       %r" % des_ecb(KEYS["im_des_main"], raw, True))
-    assert des_ecb(KEYS["im_des_main"], raw, True) == b"roundtrip"
-    assert fence_sign(ts) == fence_sign(ts)
-    print("ok")
+    rt = des_ecb(KEYS["im_des_main"], raw, True)
+    print("roundtrip       %r" % rt)
+    checks.append(("DES-ECB 往返 im_des_main", rt == b"roundtrip"))
+    checks.append(("fence sign 确定性", fence_sign(ts) == fence_sign(ts)))
+    checks.append(("4 组密钥均为 8 字节前缀", all(len(k) >= 8 for k in KEYS.values())))
+    for key_name, key in KEYS.items():
+        enc = des_ecb(key, b"probe")
+        checks.append(("roundtrip %s" % key_name, des_ecb(key, enc, True) == b"probe"))
+    fails = 0
+    for name, ok in checks:
+        print("%s %s" % ("PASS" if ok else "FAIL", name))
+        fails += 0 if ok else 1
+    print("结果: %d/%d PASS" % (len(checks) - fails, len(checks)))
+    return 0 if fails == 0 else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,0 +1,5 @@
+pycryptodome>=3.20
+capstone>=5.0.1
+pyelftools>=0.31
+requests>=2.31
+frida>=16.7.19

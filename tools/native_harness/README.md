@@ -1,6 +1,8 @@
 # native harness：在设备上直接跑 `libsoulpower` 的解密镜像
 
-`libsoulpower.so` 被 Virbox 保护，磁盘上是密文，代码只有运行期才解密进匿名 BSS。注入会被 `cENV` 反杀（[05](../05-native分析.md)），所以取证走 root 直读 `/proc/<pid>/mem`，然后在**自己的进程里重建同一份镜像**直接调用目标函数——不解密算法，只复现执行环境。
+`libsoulpower.so` 被 Virbox 保护，磁盘上是密文，代码只有运行期才解密进匿名 BSS。注入会被 `cENV` 反杀（[05](../../docs/05-native分析.md)），所以取证走 root 直读 `/proc/<pid>/mem`，然后在**自己的进程里重建同一份镜像**直接调用目标函数——不解密算法，只复现执行环境。
+
+本目录脚本与 dump 产物均未入库：除 `cs` 模式的 3 条基线向量已固化到 `evidence/cs-native-6445.txt` 外，其余步骤需要真机 6.44.5 进程 dump 才能重跑（离线默认 SKIP）。
 
 ```
 /proc/<pid>/mem 分段 dump
@@ -19,14 +21,17 @@ _sp_raw.elf                    ── NDK clang ──▶ harness（设备上运
 1. 取分段（`skip` 是页号 = 绝对地址/4096，见 [13](../../docs/13-指纹体加密.md) §13.2）；
 2. `python assemble_full.py --dumps dumps --so libsoulpower.so --out soulpower_full.bin`；
 3. `python mkelf.py soulpower_full.bin _sp_raw.elf`，IDA 打开可直接反编译；若函数边界被 `bl <noreturn>` 污染，跑 `python patch_bl_to_b.py soulpower_full.bin _sp_raw.elf _sp_fix.elf`；
-4. `python gen_got.py imports.txt got_table.h` 生成回填表（imports.txt 来源见下）；
-5. 编译并推送：
+4. `python gen_got.py imports.txt got_table.h` 生成 GOT 回填表（imports.txt 来源见下）；
+5. `python gen_rt.py imports.txt rt_table.h` 生成外部指针重解析表（`0x510000-0x515000` 段外的 vtable/typeinfo 等，见"关键约束"）；
+6. 编译并推送：
 
 ```bash
 aarch64-linux-android26-clang -O1 -fPIE -pie -o harness harness.c -ldl
 adb push harness soulpower_full.bin /data/local/tmp/
 adb shell chmod 755 /data/local/tmp/harness
 ```
+
+编译依赖 C++ 运行时（`jstring -> std::string` 走 libc++）：设备上需同时推送 `libc++_shared.so`，或改用 `-static-libstdc++`/`-stdlib=libc++ -static` 链接；具体编译参数未复核（UNVERIFIED）。
 
 ## 运行
 
@@ -45,7 +50,7 @@ adb shell chmod 755 /data/local/tmp/harness
 
 ## 关键约束
 
-- 镜像必须 `mmap` 到 dump 时的基址（默认 `0x7b5683c000`）；失败会整体重定位，但个别绝对地址（如 `0x51A528` 的缓存对象）会错位；
+- 镜像必须 `mmap` 到 dump 时的基址（默认 `0x7b5683c000`）；失败会整体重定位，但个别绝对地址（如 `0x51A528` 的缓存对象）会错位；换设备/重启后 dump 的基址会变，需同步修改 `harness.c` 顶部的基址宏与镜像路径宏（默认 `/data/local/tmp/soulpower_full.bin`、输入 `/data/local/tmp/in.json`）后重编；
 - GOT 里 3 个 IFUNC 槽（`strlen/memcpy/memset`）必须手工按名字回填，否则会被解析成 `__libc_init+off` 而崩；
 - `__sF`（`0x50f760`）也要回填，`sub_3A1FA8` 用 `__sF+0x130` 当 `stderr`；
 - `g` 是 static native：`x0=env, x1=jclass, x2=jstring`；`sub_38D284`/`sub_393C34` 用 `x8` 传 sret，C 里要用内联汇编；
@@ -54,6 +59,8 @@ adb shell chmod 755 /data/local/tmp/harness
 ## imports.txt
 
 `imports.txt` 的生成方式：读 `maps.txt` 的模块区间 + 各 so 的 `.dynsym`，把镜像 RW 区（`0x510000-0x515000`）里的 qword 反查成 `lib!symbol+off`。这一步只依赖 dump，不需要注入。
+
+生成脚本未入库：`imports.txt`、`maps.txt` 与各 so 均来自真机 dump（UNVERIFIED，无法离线复核）；当前 `_work/nh/imports.txt` 仅为本地分析产物，不入库。
 
 ## `cs` 模式：直接跑 `SoulPowerful.h`
 

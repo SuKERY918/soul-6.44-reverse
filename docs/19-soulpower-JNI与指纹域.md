@@ -1,8 +1,10 @@
 # 19 - libsoulpower 的 JNI 表与指纹上报域
 
-## 1 六张 JNINativeMethod 表（镜像 `soulpower_image.bin`，base `0x75A0CC3000`）
+> 复现状态：UNVERIFIED（缺 `_work/dump/soulpower_image.bin`）。本章地址级结论来自该运行时镜像，仓库内无法复核；JNI 明细可与 `evidence/jni-tables.txt` 交叉核对。
 
-模板表位于 `.data` 段 `0x4E8EA8`–`0x4E91A8`，注册函数把模板 `ldp/stp` 拷到栈后调 `RegisterNatives`，所以**直接读模板**即可（表项已重定位为绝对地址）。
+## 1 JNINativeMethod 表（镜像 `soulpower_image.bin`，base `0x75A0CC3000`）
+
+`evidence/jni-tables.txt` 明细共 **7 组、67 条**：其中真正的 `JNINativeMethod` 表 **4 张、26 条**（§1.1 EnvDetection 4 + §1.2 ImEncryptUtils 7 + §1.3 SoulCrypt 9 + §1.4 Authentication 6），另 3 组是 `SoulPowerful`（16）、反射代理（23）、`0x4E9178` 密钥映射（2），见 §1.6。模板表位于 `.data` 段 `0x4E8688`–`0x4E9220`，注册函数把模板 `ldp/stp` 拷到栈后调 `RegisterNatives`，所以**直接读模板**即可（表项已重定位为绝对地址）。
 
 ### 1.1 `cn/soulapp/android/soulpower/EnvDetection`（0x39412C，w3=4，模板 `0x4E8F50`）
 
@@ -50,14 +52,24 @@
 | `cCheckSimulator` | `()I` | `0x3A0DF8` |
 | `cGetSmId` | `()Ljava/lang/String;` | `0x3A0E3C` |
 
+`cGetDeviceId` 为无参签名（与 `evidence/jni-tables.txt:64`、jadx `Authentication.java:59` 一致）；`cCheckDeviceId` 返回值 0/-1/-2/-3 的语义与 `-3` 无触发路径的标注见 `docs/22` §1.2。
+
 ### 1.5 其余
 
 - `cn/soulapp/android/ghost/Hi`：`bth (JLjava/lang/String;)Ljava/lang/String;`、`btk ()Ljava/lang/String;`（详见 `docs/17`）
 - `cn/soulapp/baseutility/fingerprint/ParamsInterceptor`：2 个（`cGetMeituanId` / `cGetAt` 字符串可见）
-- `cn/soulapp/android/soulpower/Identify`：`ime (Landroid/content/Context;)Ljava/lang/String;`
+- `cn/soulapp/android/soulpower/Identify`：`ime (Landroid/content/Context;)Ljava/lang/String;`、`mc (Landroid/content/Context;)Ljava/lang/String;`（jadx `Identify.java` 的 `private native String mc(Context)` 声明；返回值在 `Identify.b()` 里被 `toUpperCase` 后使用。签名按 Java 声明推得，镜像缺失，标 UNVERIFIED）
 - `cn/soulapp/android/soulpower/utils/AESUtil`：`getKey` / `getIv`
 - `cn/soulapp/android/soulpower/utils/DESUtil`：1 个
 - `cn/soulapp/android/soulpower/utils/RSAUtil`：1 个
+
+### 1.6 其余 3 组表（`evidence/jni-tables.txt` 明细）
+
+| 表地址 | 条数 | 说明 |
+|---|---|---|
+| `0x4E8688` | 16 | `SoulPowerful` 表；索引 8 槽位 `0x4E8748` 空缺（缺 `SoulPowerful.g`） |
+| `0x4E89A8` | 23 | 反射代理表（`getDeviceId`/`getImei`/`getProperty`/`getInstalledPackages` 等，29 槽中 6 槽空缺）；Java 注册类未定位，勿与 `Authentication` 混淆 |
+| `0x4E9178` | 2 | `getDESV2Key` / `encrypt` |
 
 ## 2 `EnvDetection` 逐函数
 
@@ -125,7 +137,7 @@
 ...                                     ; 逐行 strstr 比对
 ```
 
-比对的特征串（16 条，全部提取自 `0x392A14`–`0x392C3C`）：
+比对的特征串（11 条，全部提取自 `0x392A14`–`0x392C3C`）：
 
 | 偏移 | 特征 |
 |---|---|
@@ -141,14 +153,14 @@
 | `0x392C04` | `libsubstrate.so` |
 | `0x392C3C` | `magiskhide` |
 
-注意此版**没有** `xposed` / `edxposed` 裸串，与 libIncite 版（31 条，见 `docs/18`）不同；两套检测是独立维护的。
+注意此版**没有** `xposed` / `edxposed` 裸串，与 libIncite 版（`docs/18` §2.3 的 `nativeAb` 特征表，26 行/27 串）不同；两套检测是独立维护的。
 
 ## 3 结论
 
 - 指纹上报域由 `gfh(envType)` 运行期选定，0/1/2 分别对应 `fingerprint.soulapp.cn` / `pre-fingerprint.soulapp.cn` / `fingerprint.soulapp-inc.cn`。
 - `ga()` 是 Android ID 读取器；`upIp()` 只是转发到 Java `InfoGather.upIp()`。
 - `isHaveHookMoudle()` 是 maps 特征扫描，特征仅 11 条（不含 frida 服务端名与 `gum-js-loop` 等），比 incite 的 `nativeAb` 宽松。
-- IM 加密与设备指纹的实现分别在 `SoulCrypt`（9 个）、`ImEncryptUtils`（7 个）、`Authentication`（6 个）三张表内，函数地址已定位，待逐个还原。
+- IM 加密与设备指纹的实现分别在 `SoulCrypt`（9 个）、`ImEncryptUtils`（7 个）、`Authentication`（6 个）三张表内，函数地址已定位；`Authentication` 六方法与返回值语义已由 `docs/22` §1 闭合，SoulCrypt/ImEncryptUtils 的算法（DES key、MD5 K/S 表、`getUserIdKey` 白名单）已由 `docs/20` 还原，地址级反汇编仍为 UNVERIFIED（缺镜像）。
 
 ## 4 复现
 
@@ -156,5 +168,18 @@
 python tools\jni_scan.py _work\dump\soulpower_image.bin 0x75A0CC3000
 python tools\jnitab2.py _work\dump\soulpower_image.bin 0x75A0CC3000 0x390cec 0x39412c 0x396904 0x3a111c
 python tools\_sp_reg.py _work\dump\soulpower_image.bin 0x39334c 0x3933d0
-python tools\_hookstr.py
 ```
+
+> 原 `/proc/self/maps` 特征串提取脚本 `_hookstr.py` 未入库；`tools/_strscan.py`、`tools/_strdump.py` 只做串表扫描，不覆盖 §2.4 的 maps 扫描逻辑，§2.4 特征表按地址静态给出。
+> 复现状态：UNVERIFIED（缺 `_work/dump/soulpower_image.bin`；上述命令无法执行，§1–§3 地址级结论同此）。
+
+## 修订记录（2026-12-10）
+
+1. §1 标题：「六张 JNINativeMethod 表」→「JNINativeMethod 表」；按 `evidence/jni-tables.txt` 明细统一为 **7 组 67 条**——真正的 `JNINativeMethod` 表 4 张 26 条（正文详列），另 3 组辅助表 41 条（§1.6）。
+2. 新增 §1.6：补列 `0x4E8688`（16 条，缺 `SoulPowerful.g`）、`0x4E89A8`（23 条/29 槽，注册类未定位）、`0x4E9178`（2 条）三组表。
+3. §1.4：补 `cGetDeviceId` 无参一致性说明与 `cCheckDeviceId` 语义交叉引用（`docs/22` §1.2）。
+4. §1.5：`Identify` 补 `mc(Context)String`（jadx `Identify.java` 的 native 声明，签名推得标 UNVERIFIED）。
+5. §2.4：特征串计数 16 → 11（与同节表格及 §3 结论一致）；§2.4 末尾 libIncite 口径 31 条 → `docs/18` §2.3 的 26 行/27 串。
+6. §3：删除「待逐个还原」，改为 `Authentication` 已由 `docs/22` 闭合、算法结论由 `docs/20` 还原、地址级仍 UNVERIFIED。
+7. §4：删除不存在的 `_hookstr.py` 命令行并说明替代脚本缺失；文首与文末补复现状态。
+

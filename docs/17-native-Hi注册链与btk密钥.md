@@ -9,7 +9,7 @@
 | `Hi.bth` | `(JLjava/lang/String;)Ljava/lang/String;` | `0x3863A0` |
 | `Hi.btk` | `()Ljava/lang/String;` | `0x386458` |
 
-`Hi.btk()` 返回常量字符串 **`common_security_risk_time_hex`**（29 字节）。该串是 `SConfiger` 的开关名，`jy/f.java:272` 用 `SConfiger.getBoolean("common_security_risk_time_hex", true)` 决定走不走 `Hi.bth()` 签名分支。
+`Hi.btk()` 返回常量字符串 **`common_security_risk_time_hex`**（29 字节）。该串是 `SConfiger` 的开关名：`jy/f.java:236-238`（`e(long)`）里 `Hi.a()` 取开关名、`SConfiger.getBoolean(strA, true)` 为真（或开关名为空）时调 `Hi.bth(...)`，否则回退 `Long.toHexString(j11)`。
 
 ## 2 定位方法
 
@@ -22,6 +22,8 @@ for off in range(0, len(img)-4, 4):
         if i.mnemonic == 'ldr' and '#0x6b8]' in i.op_str: hit(off)
 # 2) 对每个 hit 回扫 0x80 字节，跟踪 adrp xN,#page + add xN,xN,#imm，得出 FindClass 用的类名地址
 ```
+
+> 复现状态：UNVERIFIED（缺 `_work/dump/gt_image.bin`、`_work/dump/soulpower_image.bin`）。本章 §1–§6 的注册函数地址、表地址、基址与反汇编均来自未入库的运行期内存镜像；磁盘 `.so` 的 `.rodata` 已被 Virbox 加密，`cn/soulapp/android/ghost/Hi`、`bth`、`btk`、`common_security_risk_time_hex` 等字符串在其上均搜不到，故除 `docs/16 §10` 的 GT 导出符号（可由磁盘 `.dynsym` 复核）外，本章无法由仓库静态复核。
 
 ### 2.1 libGTNetwork（base 0x7441EC3000）
 
@@ -76,7 +78,7 @@ libGTNetwork 的字符串池里**没有** `bth`/`btk`。
 - 密文常量：`0x320CA0` 起 29 字节
   `7c7072727071406c7a7c6a6d766b66406d766c74406b76727a40777a67`
 - `^ 0x1F` → `common_security_risk_time_hex`
-- 实测 dump 时 `qword_51A548[0]=0x745E117C20`，堆上已是明文，说明 btk 至少执行过一次。
+- 内存镜像里 `qword_51A548[0]=0x745E117C20`，堆上已是明文，说明 btk 至少执行过一次（该镜像已缺，见 §2 复现状态）。
 
 ## 4 Hi.bth
 
@@ -105,13 +107,13 @@ libGTNetwork 的字符串池里**没有** `bth`/`btk`。
 397e9c  ldr w22,[x8,#8]?                        ; v33 = qword_51A568[1]
 ```
 
-校验位计算（反编译）：`chk = (qword_51A568[1] ^ ((t * 0x45E7B272F608770F) >> 78) ^ arg2) & 0xF`，`0x45E7B272F608770F` 是除以 1000 的魔数，即 `chk = (rand ^ (t/1000) ^ atoi(str)) & 0xF`。
+校验位计算（反编译）：`chk = (qword_51A568[1] ^ ((t * 0x45E7B272F608770F) >> 78) ^ arg2) & 0xF`。`0x45E7B272F608770F = ceil(2^78 / 60000)`，`(t * M) >> 78 = t / 60000` 向下取整（实测 `t=1796210426000` 时得 `29936840`，与 `t/60000` 一致），即 `chk = (rand ^ (t/60000) ^ atoi(str)) & 0xF`。
 
 写回：
 
 ```asm
-397edc  v35 = (chk>=10) ? 87 : 48        ; 'W' : '0'
-397ef0  v36 = v35 + chk                  ; '0'..'9' / 'W'..'Z'
+397edc  v35 = (chk>=10) ? 87 : 48        ; 'a' : '0'
+397ef0  v36 = v35 + chk                  ; '0'..'9' / 'a'..'f'
 397efc  buf[len-2] = v36                 ; 覆盖倒数第二个字符
 397f1c  NewStringUTF                     ; 返回
 ```
@@ -152,7 +154,19 @@ python tools\sym_at.py _work\libs\libc.so <fileoff>...
 
 ## 7 仍未闭
 
-1. `qword_51A568[1]` 的初始化来源（`__call_once` 内部，疑似 `rand()`/`getrandom`）——需要 frida 在此处读值，或继续追 `0x397E60` 起的 call_once 回调 `0x398034`。
-2. `nativeIp` / `nativeAt` / `nativeAg` / `nativeAd` 语义（libIncite）。
-3. `off_7FB510` 其它写者。
-4. `U8rFMc79Y*-mXZQi` 用途。
+1. `qword_51A568[1]` 的初始化来源（`__call_once` 内部，疑似 `rand()`/`getrandom`）——需要 frida 在此处读值，或继续追 `0x397E60` 起的 call_once 回调 `0x398034`（镜像已缺，UNVERIFIED）。
+2. `off_7FB510` 的其它写者（`nativeInit` 已确认写入该槽，见 `docs/18` §2.5）。
+3. `U8rFMc79Y*-mXZQi` 用途。
+4. libIncite 的 `nativeAd` / `nativeAe` 语义仍开；`nativeIp` 已由 `docs/22` 闭合，`nativeAt` / `nativeAg` 已由 `docs/18` 闭合。
+
+本章与 `docs/22` 无重叠：`docs/22` 只讲 auth / GT / nativeIp，不含 `bth`/`btk`/`chk`，两章的关键结论互不引用。
+
+## 修订记录（2026-12-10）
+
+1. §1：`jy/f.java:272` 更正为 `:236-238`，并按源码写明开关分支（`SConfiger.getBoolean` 为真或开关名为空才走 `Hi.bth`，否则回退 `Long.toHexString`）。
+2. §2 增补复现状态：注册链、表地址与反汇编均来自缺失的 `gt_image.bin` / `soulpower_image.bin`，磁盘 `.so` 字符串已加密，除 `docs/16 §10` 的 GT 导出符号外本章无法静态复核。
+3. §3：`qword_51A548[0]` 明文观测改为"内存镜像里"，并标注镜像已缺。
+4. §4：校验位魔数由"除以 1000"更正为 `ceil(2^78/60000)`，即 `(t*M)>>78 = t/60000`（实测 `t=1796210426000 → 29936840`）。
+5. §4：`(chk>=10)?87:48` 的字符注释由 `'W'` 更正为 `'a'`，写回区间更正为 `'0'..'9' / 'a'..'f'`（十六进制校验字符）。
+6. §7：闭合项更新——`nativeIp` 归 `docs/22`，`nativeAt`/`nativeAg` 归 `docs/18`；保留 `qword_51A568[1]` 来源、`off_7FB510` 其它写者、`U8rFMc79Y` 与 `nativeAd`/`nativeAe` 为未闭项。
+
