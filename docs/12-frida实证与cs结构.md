@@ -95,7 +95,7 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 
 **[10..11] 的定性（已闭合，2026-12-10 重启实测 + 反汇编）**：`[10]` 是 native 采集**状态字**，`[11]` 是 `(十进制个位 << 4) | v50&0xF`：
 
-* `[10] = *(uint8_t*)libIncite[0x804500]`。GOT `libsoulpower:0x51A418` 指向 libIncite `0x39C0`（跳板），最终执行 `0x501F70`：`adrp x10,#0x804000; ldrb w0,[x10,#0x500]; ret`。该 dword 的实际形态是 **`0x400 | state`**：pid 18291 读得 `0x00000477`（state=0x77，上传完成），pid 20167 启动后 0.2–6.4 s 读得 `0x11`、8.5 s 起 `0x33`、21:45 读得 `0x00000433`（`evidence/cs-native-6445.txt` §9）。**不是进程盐**。
+* `[10] = *(uint8_t*)libIncite[0x804500]`。GOT `libsoulpower:0x51A418` 指向 libIncite `0x39C0`（跳板），最终执行 `0x501F70`：`adrp x10,#0x804000; ldrb w0,[x10,#0x500]; ret`。该 dword 的形态是 **byte0=状态位图、byte1=标志位**：pid 18291 读得 `0x00000477`（byte0=0x77 上传完成，byte1=0x04），pid 20167 启动后 0.2–6.4 s 读得 `0x11`、8.5 s 起 `0x33`、21:45 读得 `0x00000433`（`evidence/cs-native-6445.txt` §9）；byte0 由 5 处 `ldxrb/stxrb` 单调 OR（`0x11/0x22/0x44/0x88`），byte1 由 `0x501208` 经槽 `0x7FB628` 做 `\|4`/`\|8`（`evidence/cs-writer-chain-6445.txt`）。旧写法 `0x400 \| state` 是把 byte1 的 `0x04` 误读成 dword 的 `0x400`。**不是进程盐**。
 * `[11]` = `(D << 4) | (v50 & 0xF)`：`D` = 栈地址 `x29-0xa8` 派生的 3 位十进制串的**个位**（写 cs 串第 22 字符，`0x3855dc` 生成、`0x385708` 拷入）；`v50` = `sub_4DB5A0`（`0x5102E8` GOT → `0x381848`，`/fingerprint/` 路径解析）返回值，**只取低 4 位**（`0x3857F0` 写第 23 字符）。同进程内 `0x385754` 还写过一次 `0x41 + rnd%26` 的第 23 字符，但被后者覆盖（死存储）。
 * 因此 `[10]` 与 `[16]` 是**同一采集状态机的两次独立读取**（native int 低字节 vs Java 静态字段）：同刻通常相等（真机 5/5），但可瞬时不同步（pid 20167 样本 C `[10]=0x00` 而 `[16]=0x11`）。所谓"oracle 22 组 `a0`"是 harness 的 GOT 未重定位假象。
 * 6.44.5 harness 三向量的 `a6 28`/`3a 68`/`87 78` 同样是 harness 缺陷：mmap 镜像后 `0x51A418` GOT 未重定位（=0），`cbz x8` 跳过 `blr x8`，`w0` 落回 `strtol(var_A8)` 的值。
@@ -104,7 +104,7 @@ cs = 02 ad d1 fb e9 fe fb f6 7a a0 00 20 8e 0d 58 0a 00 8e
 
 ```
 [0]      = 0x02
-[1]      = counter（RW 0x518bd8，实测 0xad/0xaf，随进程内计数变化）
+[1]      = counter（RW 0x518bd8，实测 0xad/0xaf；语义=环境/状态检测位图，非自增，见 23 §23.11.2）
 [2..9]   = interleave( md5(sb2 + "SoulPowerful")[0..3], perm1(hex8(ts)) )
 [10]     = libIncite[0x804500] 低字节 = (0x400 | 采集状态) & 0xFF（0x00/0x11/0x33/0x77）
 [11]     = 十进制个位 << 4 | sub_4DB5A0 返回值低 4 位

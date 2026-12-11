@@ -1,0 +1,191 @@
+# cs[10]/cs[1] 写者链静态证据（Soul 6.44.5 运行期镜像）
+
+2026-12-11。全部地址均为镜像内偏移（inc = libIncite，sp = libsoulpower），
+不是磁盘文件偏移：两库都被 Virbox 保护，`h` / `0x501F70` 等代码只存在于运行期解密区。
+
+## 1 取样环境与产物
+
+- 设备：OnePlus PLQ110 / Android 17 / KernelSU 3.3.1（root），Soul 6.44.5（26112404），`lastUpdateTime=2026-12-10 20:27`。
+- 取样：`python tools/mem_dump.py maps --serial 3B15AW00WGJ00000` + `dump`（Android 17 的 `dd` 不可用，走 `/proc/<pid>/mem` seek 读）。
+- libsoulpower：base `0x7410E7A000`，ELF 末 `0x52C000` → `_work/dump/sp_full.bin`（5,423,104 B，sha256 `385E6605D2FB7BEEBEC1C9DB8D0E65C8085101097F7BEDFD19AC46931BD3B6E0`）。
+- libIncite：base `0x73F1EBD000`，ELF 末 `0x80E000` → `_work/dump/inc_full.bin`（8,445,952 B，sha256 `C3677B1AF5F32892A539230A10EF441A45B1860280C0E4F3EE899B643C14CCF2`）。
+- 转 ELF：`_work/mkelf2.py` 按 maps 的 RX/RW 段写回文件偏移，得 `_work/dump/sp.elf`（`F5979E5F…`）、`_work/dump/inc.elf`（`1CF3EF8E…`）；两者 vaddr == 文件偏移，可直接 capstone 线性反汇编。
+- 复核工具：`python tools/scan_cs_writers.py --inc _work/dump/inc.elf --sp _work/dump/sp.elf --inc-base 0x73F1EBD000 --sp-base 0x7410E7A000`。
+
+## 2 cs[10] 的读路径
+
+GOT `sp+0x51A418` = `0x73F1EC09C0` = inc+`0x39C0`。
+
+```
+0039c0: stp  x29, x30, [sp, #-0x10]!
+0039c4: stp  x0, x1, [sp, #-0x10]!
+0039c8: bl   #0x2386e0            ; Virbox 块，块尾 b 0x259bc0
+0039cc: ldp  x0, x1, [sp], #0x10
+0039d0: ldp  x29, x30, [sp], #0x10
+0039d4: adrp x16, #0x501000
+0039d8: add  x16, x16, #0xf70
+0039dc: br   x16
+```
+
+目标 `0x501F70` 是纯粹的取字节函数（带 stack canary）：
+
+```
+501f70: sub  sp, sp, #0x20
+501f74: stp  x29, x30, [sp, #0x10]
+501f78: add  x29, sp, #0x10
+501f7c: mrs  x8, tpidr_el0
+501f80: ldr  x9, [x8, #0x28]
+501f84: adrp x10, #0x804000
+501f88: str  x9, [sp, #8]
+501f8c: ldrb w0, [x10, #0x500]
+501f90: ldr  x8, [x8, #0x28]
+501f94: ldr  x9, [sp, #8]
+501f98: cmp  x8, x9
+501f9c: b.ne #0x501fac
+501fa0: ldp  x29, x30, [sp, #0x10]
+501fa4: add  sp, sp, #0x20
+501fa8: ret
+501fac: bl   #0x7c64b0            ; __stack_chk_fail
+```
+
+- 全 inc 镜像里对 `0x804000` 页、`imm12=0x500` 的 load 只有这一条（`tools/scan_cs_writers.py` 输出 1 处），即 `cs[10]` 只能读到这里。
+- 等价 getter：`0x4DB8EC` 用指针槽取值，`adrp x10,#0x7fb000; ldr x10,[x10,#0x518]; ldrb w8,[x10]`，与本机 cs 组装无关（无调用者进入 `h` 的路径），列此备查。
+
+## 3 cs[10] 的写路径：指针槽 + LL/SC 位累积
+
+`0x804500` 在 `.bss`，静态无 `str/strb` 立即数 xref；写者全部经指针槽间接访问：
+
+| 槽 | 运行期值 | 指向 |
+|---|---|---|
+| inc+0x7FB4E8 | 0x73F26C1504 | inc+0x804504 |
+| inc+0x7FB510 | 0x73F26C1502 | inc+0x804502 |
+| inc+0x7FB518 | 0x73F26C1500 | inc+0x804500 |
+| inc+0x7FB628 | 0x73F26C1501 | inc+0x804501 |
+
+5 处 LDXRB/STXRB 对 `*(u8*)(inc+0x804500)` 做 OR（全镜像仅 5 处，扫描掩码 `0xFFFFFC00 == 0x085F7C00`）：
+
+```
+504344: adrp x24, #0x7fb000
+504348: ldr  x24, [x24, #0x518]
+504358: mov  w8, #0x11
+50435c: ldxrb w9, [x24]
+504360: orr  w9, w9, w8
+504364: stxrb w10, w9, [x24]
+504368: cbnz w10, #0x50435c
+504374: adrp x22, #0x804000
+50437c: add  x22, x22, #0x508
+504384: ldaxrb w9, [x22]
+504388: cbnz w9, #0x5045b8      ; 0x804508 已被占用则跳过
+50438c: stlxrb w9, w8, [x22]
+```
+
+```
+5043f8: mov  w8, #0x22
+5043fc: ldxrb w9, [x24]
+504400: orr  w9, w9, w8
+504404: stxrb w10, w9, [x24]
+504408: cbnz w10, #0x5043fc
+```
+
+```
+505868: adrp x24, #0x7fb000
+50586c: ldr  x24, [x24, #0x518]
+50587c: mov  w26, #0x88
+505948: ldxrb w8, [x24]
+50594c: orr  w8, w8, w26          ; w26 = 0x88
+505950: stxrb w9, w8, [x24]
+505954: cbnz w9, #0x505948
+505958: mov  w0, #0xa
+50595c: bl   #0x7c6620           ; 10 ms 等待，外层 w25 计 3 次
+505970: mov  w8, #0x44
+505974: ldxrb w9, [x24]
+505978: orr  w9, w9, w8
+50597c: stxrb w10, w9, [x24]
+505980: cbnz w10, #0x505974
+```
+
+```
+5047c0: mov  w8, #0x88
+5047c4: ldxrb w9, [x24]
+5047c8: orr  w9, w9, w8
+5047cc: stxrb w10, w9, [x24]
+5047d0: cbnz w10, #0x5047c4
+5047d4: stlrb wzr, [x22]         ; 释放 0x804508 锁
+```
+
+结论：`inc+0x804500` 是**单调置位的状态位图**，阶段位 `0x11 → 0x22 → 0x44 → 0x88` 只置不清，
+因此实际取值序列是 `0x00 → 0x11 → 0x33 → 0x77 → 0xFF`（`0x77` 已由重启实测，其余为位累积的必然值）。
+`0x804508` 是同一状态机的互斥锁（`ldaxrb/stlxrb/stlrb`）。
+
+`0x804500` 的 dword 形态（本机 dump）：`0x00000477` = byte0 `0x77`（状态位图）+ byte1 `0x04`。
+byte1 是另一组标志，由 `0x501208` 经槽 `0x7FB628`（=inc+0x804501）改写：
+
+```
+5012c4: adrp x8, #0x7fb000
+5012c8: ldr  x8, [x8, #0x628]
+5012cc: ldrb w9, [x8]
+5012d0: orr  w9, w9, #4
+5012d4: strb w9, [x8]
+...
+501328: adrp x8, #0x7fb000
+50132c: ldr  x8, [x8, #0x628]
+501330: ldrb w9, [x8]
+501334: orr  w9, w9, #8
+501338: strb w9, [x8]
+```
+
+所以 README/12 章的 `(0x400 | state) & 0xFF` 只是把 byte1 的 `0x04` 误读成了 dword 的 `0x400`；
+`cs[10]` 与 aa 同源成立，但取值只由 byte0 的状态位图决定。
+
+`0x8044E0`（`"pz.n|"`）仍由 `0x5016EC` 写入：`adrp x0,#0x804000; add x0,x0,#0x4e0; bl 0x7c6540`（memcpy，长度取 std::string，≤0x1F）。
+
+## 4 cs[1] 的真实来源：sp+0x518BD8 位图（不是自增计数器）
+
+`h` @ `0x38515C`：
+
+```
+385250: adrp x8, #0x50f000
+385254: ldr  x8, [x8, #0x6a0]     ; GOT 0x50F6A0 = 0x7411392BD8 = sp+0x518BD8
+385258: ldrb w23, [x8]
+38525c: ...
+385264: sturb w23, [x29, #-0x5f]  ; x29 = sp+0x190 → sp+0x131 = cs+1
+```
+
+`sp+0x518BD8` 是本机 dump 的 dword `0x000000AF` 的低字节（同结构 `+0x4 = 0x518BDC` 是 int `10`）。
+它是被多处读改写维护的位图字节，位级写点：
+
+| 地址 | 指令 | 位 |
+|---|---|---|
+| 0x393840 | `orr w8,w8,#1`（前置：与 `sp+0x518C30`/`sp+0x518C48` 两串比较失败） | bit0 |
+| 0x393828 | `and w8,w8,#0xFFFFFFFE`（比较成功） | bit0 清 |
+| 0x3938C8 | `bfxil w9,w0,#0,1`（前置：`blr [sp+0x50F740]` 外部检查返回值） | bit0 |
+| 0x390FA8 | `ldr w9,[x22,#0xBDC]; cmp w9,#2; cset w0,gt; bfi w8,w0,#1,#1` | bit1 |
+| 0x390FCC | `and w8,w9,#0xFFFFFFFD` | bit1 清 |
+| 0x391484 | `orr w9,w9,#4` | bit2 |
+| 0x391EE8 | `and w9,w9,#0xFFFFFFF7; orr w9,w9,w19,lsl#3` | bit3 |
+| 0x393938 | `orr w8,w8,#0x20`（函数入口） | bit5 |
+| 0x393A90 | `and w8,w8,#0xFFFFFFDF` | bit5 清 |
+
+本机 `0x518BD8 = 0xAF`（bit0,1,2,3,5,7），`0x518BDC = 10`；`10 > 2` → bit1 = 1。
+6.44.0 真机样本里的 `0xAD`（bit1 = 0）对应 `*(int*)(x+0xBDC) ≤ 2` 的分支，与「逐进程计数器」无任何关系。
+`cs[17] = cs[1] ^ 0x23` 因此是位图的派生字节。
+
+尚未定位：bit4(0x10)、bit6(0x40)、bit7(0x80) 的置位点（当前值 0x80 已置）。这三位的写入不在
+`0x518BD8` 的 8 处 `strb` 里，可能来自整体字/结构拷贝或未覆盖的间接路径；不影响「非自增计数器」结论。
+
+## 5 对文档口径的影响
+
+- `cs[10]`：写者已闭合到指令级（槽 `0x7FB518` + 0x11/0x22/0x44/0x88 位累积），§23.3.4-3 的「写入者仍未定位」可以关闭；`0x400|state` 应改为「byte0 状态位图 + byte1 标志位」。
+- `cs[1]`：`counter` 这个名字保留（工具参数、oracle 列名不动），语义改为 sp+0x518BD8 位图；0xAD/0xAF 差异由 bit1 分支解释。
+- `aa` 与 nib 状态字：0x11/0x33/0x77 是同一状态位图的位组合，本轮给出 LL/SC 写点，§23.3.4-2 的「仅文档互证」可关闭。
+
+## 6 复现
+
+```bash
+python tools/scan_cs_writers.py --inc _work/dump/inc.elf --sp _work/dump/sp.elf \
+    --inc-base 0x73F1EBD000 --sp-base 0x7410E7A000
+```
+
+输出应包含：`0x7FB518` 取用点 3 处（0x4DB904 / 0x504348 / 0x50586C）、
+OR 链 5 处（0x11/0x22/0x88/0x88/0x44）、`0x501F8C` 唯一 `ldrb #0x500`、
+`0x50F6A0` 取用点 5 处、`0x518BD8` 直接 adrp 访问 8 处、`0x518BDC` 3 处。
