@@ -107,15 +107,48 @@
 0x39800c  bl  0x39254C                          ; 后续处理
 ```
 
-`0x398034(env)` 概况（`0x398034`–`0x399F9C`，约 8 KB）：
+`0x398034(env)` = **Build.BRAND → 厂商码**分类器（`0x398034`–`0x399F9C`，约 8 KB）：
 
-- 首步 `bl 0x38CB74` = **getBuildBrand(env)**：`FindClass("android/os/Build")`（串 `0x305039`）
-  → `GetStaticFieldID/GetStaticObjectField("BRAND")`（串 `0x31AF8E`）→ `GetStringUTFChars`
-- 之后是 `strlen` + `std::string` 构造 + `0x39A5D4` + 内嵌常量（`0x302F60` 起 16B）解码；
-- 函数体内 `bl` 目标统计：`push_back` 139、`operator delete` 51、`operator new` 26、`strchr` 19、
-  `memcmp` 19、`memcpy` 5、`strlen` 3，**无 `rand`/`getrandom`/时钟调用**
-- 结论：`0x51A570` 是 **Build.BRAND 的确定性派生值**（低 4 位参与 chk），不是随机数/进程盐。
-  具体 32 位算法未逐位还原（见 §7 未闭项 1）。
+1. `bl 0x38CB74` = `getBuildBrand(env)`：`FindClass("android/os/Build")`（串 `0x305039`）
+   → `GetStaticFieldID/GetStaticObjectField("BRAND")`（串 `0x31AF8E`）→ `GetStringUTFChars`；
+   `strlen >= 0x17` 直接返回 0（`0x399F9C`）。
+2. `0x39A5D4` = 小写拷贝：逐字符 `c-0x41 < 0x1A ? c|0x20 : c`（仅 `'A'..'Z'`）。
+3. 取两个系统属性并同样小写：
+   - `0x302F60` 16B `^0x1F` = `"ro.product.brand"`
+   - 0x3982F0 处 23B `"mp1omp{j|k1r~qjy~|kjmzm" ^0x1F` = `"ro.product.manufacturer"`
+   - `sub_4DB590` = `__system_property_get(name, buf[64])`，返回值再走 `strlen`/小写拷贝。
+4. 搜索串只取 `lower(BRAND) + "|"`（`sub_4DB3B0(str,"|",1)` 追加；`0x3985F0`–`0x398670` 构造进
+   `X29-0x70`）。前置校验：`0x398724 bl 0x4DB350`（GOT `0x5101C0`，strcmp）比较 `lower(BRAND)` 与
+   `lower(ro.product.brand)`，不等 → `w19=0` 返回（`0x398728 cbz w0,0x3987C0` 才继续）。
+   `ro.product.manufacturer` 只读入并释放（`X29-0xB8`，`0x398738` 仅释放），**不参与搜索（诱饵）**；
+   品牌串为空时搜索串退化为 `lower(ro.product.brand)+"|"`（`0x3985B4` 分支），随后的 `strcmp("",prop)`
+   几乎必然不等 → 仍返回 0。
+5. 19 个品牌关键字逐字符 `push_back` 构造（首字符单独 `push_back(0xNN)`，其余字节 `^0x1F`），
+   对搜索串做 `strstr`（`sub_4DB2C0`=strchr + `sub_4DB2D0`=memcmp）；**按代码顺序首个命中**即返回该码：
+
+| 码 | 关键字 | 码 | 关键字 |
+|---|---|---|---|
+| 1 | huawei | 8 | oneplus |
+| 2 | xiaomi / redmi | 9 | zte / nubia |
+| 3 | oppo / realme | 10 | google / pixel |
+| 4 | vivo | 11 | wiko / hinova |
+| 5 | samsung | 12 | sony |
+| 6 | honor | 13 | tianyi |
+| 7 | meizu | 14 | lenovo |
+
+   全部不命中 → 15（`0x399654`，从 lenovo 搜索未命中路径汇入）。
+6. 命中返回 `w19=#k`（`mov w19,#k` 存根地址：`0x399750`=1、`0x399820`=2、`0x3998F4`=3、`0x39995C`=4、
+   `0x3999C4`=5、`0x399A2C`=6、`0x399A94`=7、`0x399AF8`=8、`0x399BC0`=9、`0x399C90`=10、
+   `0x399D5C`=11、`0x399DC4`=12、`0x399DE0`=13、`0x399DFC`=14、`0x399654`=15），
+   共享 strstr 循环在 `0x39965C`（`ldrb w21,[x20]` / `bl 4DB2C0` / `bl 4DB2D0` / `cbz w0,<success>`）。
+7. 关键字编码复核（`_work/hi_vendor_parse2.py` 可重跑）：`0x3987C4` huawei(len 6)、`0x3988A4` xiaomi(6)、
+   `0x398930` redmi(5)、`0x398A28` oppo(4)、`0x398A8C` realme(6)、`0x398B94` vivo(4)、`0x398C44` samsung(7)、
+   `0x398D34` honor(5)、`0x398DFC` meizu(5)、`0x398EC4` oneplus(7)、`0x398FB4` zte(3)、`0x39900C` nubia(5)、
+   `0x399104` google(6)、`0x399190` pixel(5)、`0x39928C` wiko(4)、`0x3992F0` hinova(6)、`0x3993F8` sony(4)、
+   `0x3994A8` tianyi(6)、`0x399580` lenovo(6)。
+
+结论：`0x51A570` = 上述厂商码（本机 BRAND=`OnePlus` → 8），**不是随机数/进程盐**；
+`docs/17` §4.1 与 `tools/hi_calc.py vendor/bth --brand` 已按此实现（selftest 36/36 PASS）。
 
 ## 5 指纹 native key（`ParamsInterceptor`）
 
@@ -187,20 +220,20 @@ sdkv=2.0.26  pv=2.0.26.81.18  gh=e895d5e  os=android  User-Agent=Dalvik/2.1.0 (L
 
 ```powershell
 python tools\hi_calc.py btk
-python tools\hi_calc.py bth --t 1796210426000 --arg2 0 --w22 0
+python tools\hi_calc.py vendor --brand OnePlus
+python tools\hi_calc.py bth --t 1796210426000 --arg2 0 --brand OnePlus
 python tools\hi_calc.py key
 python tools\hi_calc.py sign --device-id <id> --ms 1796210426000
 ```
 
-输出见 `tools/hi_calc.py` 自带断言（btk 明文、密钥明文、chk 公式与 6.44.0 观测一致）。
+输出见 `tools/hi_calc.py` 自带断言（btk 明文、密钥明文、chk 公式与 6.44.0 观测一致、19 品牌码与未知码）。
 
 ## 7 仍未闭
 
-1. `0x51A570` 的 32 位派生算法：已确认输入是 Build.BRAND + 内嵌常量、`0x398034` 内无随机/时钟调用，
-   但 8 KB 函数未逐位还原；若需要精确值，可在真机 bth 调用点读 `0x51A570`。
-2. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入）。
-3. `U8rFMc79Y*-mXZQi` 用途。
-4. libIncite `nativeAd` / `nativeAe` 语义（`nativeIp` 见 `docs/22`，`nativeAt`/`nativeAg` 见 `docs/18`）。
+1. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入）。
+2. `U8rFMc79Y*-mXZQi` 用途。
+3. libIncite `nativeAd` / `nativeAe` 语义（`nativeIp` 见 `docs/22`，`nativeAt`/`nativeAg` 见 `docs/18`）。
+4. `0x51A570` 厂商码的真机取值未采样（静态已闭合；本机 BRAND=`OnePlus` 推算 8，需在 bth 调用点读 `0x51A570` 或对比抓包 `at`）。
 
 ## 附：与 docs/17 旧文差异
 
@@ -208,7 +241,7 @@ python tools\hi_calc.py sign --device-id <id> --ms 1796210426000
 |---|---|---|
 | btk 初始化 | `call_once` + `qword_51A548` | **函数内 static + `__cxa_guard_*` + `__cxa_atexit(0x397CFC)`**；`0x51A548` 是 `{begin,end,cap}` 三元组 |
 | bth chk 公式 | `(qword_51A568[1] ^ (t/60000) ^ arg2) & 0xF` | `*(u32*)0x51A570 ^ (((t/60000) ^ arg2) & 0xF)`（掩码在内层） |
-| `0x51A570` 来源 | 疑似 `rand()`/`getrandom` | `0x397FD4` → `0x398034(env)`，以 Build.BRAND 为输入，**非随机** |
+| `0x51A570` 来源 | 疑似 `rand()`/`getrandom` | `0x397FD4` → `0x398034(env)`：小写 `Build.BRAND` 加 `\|` 后匹配 19 个品牌关键字 → 厂商码 1..15（另有 `BRAND==ro.product.brand` 前置校验），**非随机** |
 | 字符常量 | `'a'`(87) 注 | `0x57='W'`（`'W'+10='a'`），写回 `buf[len-2]` |
 | 指纹 key | 缺 | `cGetMeituanId`=「hex^0x34」=`soulapp123!@#`；`cGetAt`=hex(ms)；`sign`=DES/ECB/PKCS5+Base64 |
 | 注册链 | 仅 Hi | 同函数还注册 `ParamsInterceptor`（0x386724）与 `SoulPowerful`（0x386884） |

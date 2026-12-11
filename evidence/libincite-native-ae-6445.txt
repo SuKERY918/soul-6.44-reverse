@@ -1,0 +1,201 @@
+# libIncite nativeAd / nativeAe 语义（6.44.5）
+
+对象：`cn.soulapp.android` 6.44.5（versionCode 26112404），设备 OnePlus PLQ110 / Android 17。
+镜像：`_work/dump/inc_full.bin`（libIncite 运行期 dump，base `0x73F1EBD000`，**文件偏移 == 镜像偏移**，
+`_work/dump/inc_full.bin.json` 的 `base=497980002304`）。文中地址一律为镜像内偏移；镜像内的指针字段是
+已重定位的绝对地址，换算偏移需减 base。
+
+本文闭合 `docs/23` 遗留项「libIncite nativeAd/Ae 语义」，并与 `docs/23 §23.2` 的 `0x804500` 五处写者对齐。
+
+## 0 结论
+
+| 项 | nativeAd | nativeAe |
+|---|---|---|
+| Java 声明 | `EnvDetection.java:120` `native int nativeAd(Context, String, String)` | `EnvDetection.c(Context,int)` → `nativeAe(Context,int)` |
+| 注册签名 | `(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)I` | `(Landroid/content/Context;I)I` |
+| 注册点 | `0x4DB934`，`RegisterNatives(w3=0xA)` | 同左 |
+| JNI 入口 | `0x4DB43C` → `bl 0x504BF4` | `0x4DB624` → `bl 0x7C6E60`（槽 `0x7FC9E8`=base+`0x504310`） |
+| 返回 | `int`：`1` 已启动上报线程；`-1` 参数/getBaseString/组包失败；线程创建失败抛 C++ 异常 | 同左；`int` 入参为 0 时直接返回 `1`（空操作），Java 恒传 1 |
+| 报文 | `N_TDO_CHECK`（`uid`+`utk`+`extra_data{cgroup,oldid,sbt,ts,sign}`） | `N_ENV_CHECK`（base JSON + `ndg/ndg_1/appv`） |
+| 传输 | 线程内直连 `gateway2-tcp-spam(.soulapp-inc.cn):8090`，**5 次重试 / 60 s** | 同网关，**3 次重试 / 10 s**，成功 `\|=0x44`、失败 `\|=0x88` |
+| Java 调用者 | 无（全源码树仅声明，反射/后续版本接口） | `InfoGather.x()`：`for i<3 { if (c(ctx,1)!=-1) return; sleep(20000); }` |
+
+两者体内只调 in-image 函数 + JNI + libc（`strlen/memcpy/gettimeofday/time/snprintf/sleep/pthread/log`），
+**不直接读属性/文件**；属性与文件读取发生在被调子函数。
+
+## 1 注册点与 JNINativeMethod 表
+
+### 1.1 `0x4DB934`
+
+```
+x1 = 0x3CB467 "cn/soulapp/android/Incite/EnvDetection"
+env->FindClass            ; ldr x8,[x0]; ldr x8,[x8,#0x30]  (JNI idx 6)
+cbz x0 → 0x4DB9D8         ; log(6,"cENV","con't find class: cn/soulapp/android/incite/EnvDetection")，w0=-1
+x8 = 0x7CA318             ; 10×24B 表，q0..q14 整体拷栈
+w3 = 0xA                  ; 0x4DB9B8
+ldr x8,[x8,#0x6B8]; blr x8 ; 0x4DB9CC = RegisterNatives（JNI idx 215）
+```
+
+### 1.2 表 `0x7CA318`（name / signature / fnPtr，均为绝对地址）
+
+| # | 名字串 | 签名串 | fn |
+|---|---|---|---|
+| 0 | nativeInit `0x3D14DD` | `(I)I` `0x3C7198` | `0x4DB48C` |
+| 1 | nativeGetGbHost `0x3C966F` | `()Ljava/lang/String;` `0x3C5565` | `0x4DB4F4` |
+| 2 | nativeAb `0x3C9FE4` | `()I` `0x3D4371` | `0x4DB7FC` |
+| 3 | nativeAc `0x3C8C13` | `(Landroid/content/Context;I)I` `0x3C719D` | `0x4DB388` |
+| 4 | **nativeAd `0x3D3206`** | `(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)I` `0x3C967F` | **`0x4DB43C`** |
+| 5 | **nativeAe `0x3C9FED`** | `(Landroid/content/Context;I)I` `0x3C719D` | **`0x4DB624`** |
+| 6 | nativeAt `0x3C9FF6` | `(Ljava/lang/String;)I` `0x3C71BB` | `0x4DB6AC` |
+| 7 | nativeIp `0x3C46C3` | `(Landroid/content/Context;Ljava/lang/String;I)I` `0x3CA8DD` | `0x4DB7AC` |
+| 8 | nativeBb `0x3D4665` | `()I` `0x3D4371` | `0x4DB8EC` |
+| 9 | nativeAg `0x3CF65B` | `(Ljava/lang/String;)Z` `0x3C96C0` | `0x4DB840` |
+
+（nativeAc/nativeAe 共用签名串；nativeAb/nativeBb 共用 `()I`。全库另有 2 处 RegisterNatives
+`0x362218`、`0x588AA4`，不含这两个方法。）
+
+## 2 nativeAd（JNI `0x4DB43C` → 主体 `0x504BF4`）
+
+### 2.1 入口
+
+`0x4DB43C`：栈保护 + canary（`tpidr_el0+0x28`），`x1=x2`、`x2=x3`、`x3=x4`，`bl 0x504BF4`，返回 `w0`。
+失败 canary 跳 `0x7C64B0`（`__stack_chk_fail`）。
+
+### 2.2 主体 `0x504BF4(env, ctx, jstr1, jstr2)`
+
+1. `env/ctx` 为空 → `0x504DD4`：`log(6,"cIncite"(0x3C9D1D),"env is nullptr"(0x3D52BE))` → 返回 `-1`。
+2. `0x4FD944(env)` = `InfoGather.getBaseString()`；空串（`std::string::compare(0,-1,"",0)` 返回 0，
+   空串常量 `0x3D2F4B`）→ `0x504E40` 返回 `-1`。
+3. `0x4CAA90(env, jstr)` ×2 = `jstring2string`（`GetStringUTFChars` idx 0x548 / `ReleaseStringUTFChars` 0x550 /
+   `DeleteLocalRef` 0xB8）；失败 log tag `cTool`，`"jstring2string error jstr = %p"`。
+4. `0x504808(...)` 组报文（§2.3）。
+5. `0x79EEF0(8)`+`0x7A8DDC`+`0x79EEF0(0x38)` 建 ctx 对象：`+0` 对象、`+8` 报文、`+0x20` jstr1。
+6. `0x7C6670` = `pthread_create(&t,0,0x505D30,ctx)`：失败 → `"thread constructor failed"(0x3CA702)` →
+   `0x7A8754`（抛 C++ 异常）。
+7. 成功 `w19=1` → 返回 `1`。
+
+### 2.3 报文 `0x504808`
+
+```
+gettimeofday(0x7C65F0) → ms = tv_sec*1000 + tv_usec/1000（魔数 0x20C49BA5E353F7CF 为 /1000 乘逆）
+snprintf("%lu"(0x3D316C)) → ts 串
+0x498438(base JSON) → 内部 JSON 对象（失败走 -1）
+```
+
+```json
+{"type":"N_TDO_CHECK",                      // 0x3CAACF
+ "uid": <jstr2>,                            // 0x3D2B4F
+ "extra_data":{                             // 0x3C592D
+   "cgroup": <0x4CC360(env)>,               // 0x3CAA47，读 /proc/self/cgroup(0x3CFC5F) 按 '|' 切分
+   "oldid":  <0x4F2624(env)>,               // 0x3C5146，DeviceUtils.getDeviceId()（0x3C8C88/0x3C7993）
+   "sbt":    <0x4FA04C(env)>,               // 0x3D5265，snprintf("%lu:%lu:%lu"(0x3CA9E7))
+   "utk":    <jstr1>,                       // 0x3D2B53
+   "ts":     <毫秒串>,                       // 0x3CA0B4
+   "sign":   <0x4772F0(env,ctx,extra,ts)>   // 0x3C379E
+ }}
+```
+
+调用顺序（`0x504808`–`0x504B28` 的 `bl`）：`0x4CC360`、`0x7C65F0`、`0x7C66C0`、`0x498438`、
+`0x49A398`/`0x49B1E8`/`0x49A214`/`0x4986E8`/`0x499184`/`0x497ACC`（JSON API）、`0x4F2624`、`0x4FA04C`、
+`0x4772F0`。参数映射：**jstr1 → utk，jstr2 → uid**。
+
+### 2.4 上报线程 `0x505D30(ctx)`
+
+```
+0x7A8A4C 取 libc++ TLS 单例 → 0x7C67F0 pthread_setspecific（值=ctx->0，并清零 ctx+0）
+0x505B60(&req) 建请求
+adrp x8,#0x7fb000; ldr x8,[x8,#0x510] → *(byte*)0x804502
+0x4CA9F0(u8)：cmp w0,#2；==2 → 0x3CC5E4 "test-gateway2-tcp-spam.soulapp-inc.cn"，否则 0x3C1894
+              "gateway2-tcp-spam.soulapp.cn"（两串在 rodata 是 ASCII-hex 文本，运行期 XOR 0x34）
+0x4C8690(host→buf,0xFF)、0x7C6440(strlen)、0x4937AC(req,&host,w2=0x1F9A)  // 端口 8090
+循环 5 次：0x5040F4(&ctx+0x20,&ctx+8,&req) → 0x505C54(resp) 取 [resp+0x74] int；
+          w23==0 → sleep(0x3C=60s) 重试；w23!=0 → 跳出
+0x493A78 析构、释放 ctx
+```
+
+`0x505C54` 是异步 future 模式（对 `resp+0x18` 加锁 → `0x761AD4` 条件变量等待 → `0x76119C/0x7611A8/0x76132C`
+取值/析构）。**nativeAd 线程体不写 `0x804500` 系 nib。**
+
+## 3 nativeAe（JNI `0x4DB624` → 主体 `0x504310`）
+
+### 3.1 入口与蹦床
+
+`0x4DB624`：`mov x1,x2; mov w2,w3; bl 0x7C6E60`。`0x7C6E60`：`adrp x16,#0x7fc000; ldr x17,[x16,#0x9E8];
+add x16,x16,#0x9E8; br x17`，槽值 = base+`0x504310`（已读）。异常落地 `0x4DB670`：tag `cENV` +
+`"__cxa_bad_cast: Exception occurred in Java_UploadLogin - caught unknown exception"`。
+
+### 3.2 主体 `0x504310(env, ctx, int flags)`
+
+1. `env/ctx` 空 → `-1`。
+2. `x24 = *(0x7FB518)`（= `0x804500` 首字节）；`0x504358` `mov w8,#0x11` + `ldxrb/stxrb` **`\|=0x11`**（采集开始）。
+3. `0x7C6F10(env)`（外部槽，未符号化）→ x21 作为后续 x3。
+4. `cbz w22 → 0x5045BC`：`w19=1` 直接返回 `1`（入参 0 = 空操作）；Java 恒传 1。
+5. 并发闸 `byte 0x804508`（`ldaxrb/stlxrb`）：已在跑 → `clrex` 返回 `1`（丢弃本次）。
+6. `0x4FDC14(env)`：`FindClass(".../GatherSession")` + `GetStaticField("APPID","Ljava/lang/String;")`，
+   返回值丢弃（预热/副作用）。
+7. `0x4FD944` = `getBaseString()`；空 → `0x504638` 清闸 + 返回 `-1`。
+8. `0x4FDE38(&out,env,ctx,x21)` 组 `N_ENV_CHECK`；随后 `0x5043F8 mov w8,#0x22` **`\|=0x22`**（报文就绪）。
+9. `0x4CF800()` 墙钟跳变自检：`0x7C6640`（槽 0x7FC5D8=0x7696B42174，8 字节出参，疑 `time()`）连取两次，
+   `t2-t1 >= 11` → `0x7C69F0(0)`（槽 0x7FC7B0=0x7696B297B4，疑 `exit/abort`，未定）。
+10. `0x4F2264(env)` 取 token：缓存类（0x804478/0x804480）调 `InfoGather.getToken()`（`0x3D521A`/`0x3C5565`）。
+11. 建对象 `0x79EEF0(8)`+`0x7A8DDC`+`0x79EEF0(0x50)`：`+0` 对象、`+8` token、`+0x20` N_ENV_CHECK、`+0x38` base。
+12. `0x7C6670` = `pthread_create(&t,0,0x505774,ctx)`：失败 → `log(6,"cIncite","Failed to create thread: %s"(0x3D1635))`
+    → **`0x5047C0 mov w8,#0x88`** `\|=0x88` → `stlrb wzr` 清闸 → 重抛。
+13. 成功 `w19=1` → 返回 `1`。
+
+### 3.3 报文 `0x4FDE38(&out,env,ctx,handle)`
+
+```json
+{"type":"N_ENV_CHECK",                        // 0x3CFDFC
+ "extra_data":{ ...base 字段...,              // 由 0x498438(base JSON) 解析后并入
+   "ndg": <double 0x4CFC04(env)>,             // 0x3C40D2，scvtf d0 + 0x499FEC 写 double
+   "ndg_1": <bool 0x4E0DB0(env,"ndg_1")>,     // 0x3C4801
+   "appv": <String 0x4F38E4(env)> }}          // 0x3D15D5
+```
+
+### 3.4 上报线程 `0x505774(ctx)`
+
+与 `0x505D30` 同构：TLS 前导 → `0x505B60` 建请求 → `*(byte*)0x804502` 选 host（同上两串）→
+`0x4937AC(...,0x1F9A)`（8090）。差异：**重试 3 次 / sleep 10 s**；成功分支 `0x505970 mov w8,#0x44`
+**`\|=0x44`**，失败分支 `0x505948` 用 `w26=0x88`（取自 `0x50587C`）**`\|=0x88`**；收尾 `0x493A78` + `0x505AA4`。
+
+## 4 与 `0x804500` nib 状态机（docs/23 §23.2）对齐
+
+| 位 | 写者 | 函数 | 时机 |
+|---|---|---|---|
+| `0x11` | `0x504358`（`0x504310`） | nativeAe | 采集开始 |
+| `0x22` | `0x5043F8`（`0x504310`） | nativeAe | `N_ENV_CHECK` 组包完成 |
+| `0x44` | `0x505970`（`0x505774` 线程） | nativeAe | 上报成功 |
+| `0x88` | `0x505948`（`0x505774` 线程） | nativeAe | 上报失败（3 次后；`w26=0x88` 取自 `0x50587C`） |
+| `0x88` | `0x5047C0`（`0x504310`） | nativeAe | 线程创建失败（随后清闸并重抛） |
+| byte1 `0x04`/`0x08` | `0x501208`（槽 `0x7FB628`） | — | 见 `evidence/cs-writer-chain-6445.txt` |
+
+`0x804502`（byte1 的同族指针 `0x7FB510` 槽）被两条线程用作 env_type 选择器（`==2` → `*.soulapp-inc.cn`）。
+
+## 5 Java 侧
+
+`_work/jadx/sources/cn/soulapp/android/Incite/EnvDetection.java`：`a/b/c/d/e/f/g/h/i` 包装分别对应
+`nativeAb/nativeAc/nativeAe/nativeAg/nativeAt/nativeBb/nativeGetGbHost/nativeInit/nativeIp`；**nativeAd 无包装、
+全树无调用者**。`InfoGather.x()` 驱动 nativeAe：3 次 × 20 s，`-1` 才重试（返回 1 即认为已启动）。
+
+## 6 置信度与未定项
+
+高：注册函数/表/w3/签名/fn、`int` 返回与 1/-1 分支、`N_TDO_CHECK`/`N_ENV_CHECK` 字段常量、两网关与 8090、
+重试参数、nib 四位的写者与时机（与 docs/23 §23.2 一致）。
+
+中：`0x4CF800` 为墙钟跳变检测（`0x7C6640` 疑 `time`、`0x7C69F0` 疑 `exit/abort` 未符号化）；
+`0x4FA04C` 的 sbt 数据源（`0x7C6ED0`/`0x7C6500` 未展开）。
+
+未定：`0x492BA8` 网络栈协议与报文是否二次加密；`0x4FDE38` 在 `ndg/ndg_1/appv` 之后的完整字段集；
+`0x7C6F10` 语义；`0x4FDC14` 丢弃返回值的意图。
+
+## 7 复现
+
+```pwsh
+# 表 + 入口 + nib 位 + 网关/端口（随仓库）
+python tools\inc_ver.py
+# 单函数反汇编（capstone 直读 inc_full.bin，偏移==vaddr）
+python -c "import capstone,struct; img=open(r'_work/dump/inc_full.bin','rb').read(); md=capstone.Cs(capstone.CS_ARCH_ARM64,capstone.CS_MODE_ARM); [print('%06x %-6s %s'%(i.address,i.mnemonic,i.op_str)) for i in md.disasm(img[0x504310:0x5045D0],0x504310)]"
+```
+
+`_work/nativeadae.md` 为完整取证笔记（含逐块伪代码、字符串表 0x3CB467–0x3D52BE、复现脚本）。

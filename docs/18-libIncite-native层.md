@@ -128,7 +128,7 @@ dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT �
 
 ### 2.6 nativeAb / nativeAc / nativeAd / nativeAe / nativeInit / nativeGetGbHost
 
-`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义待补（`nativeAd` 已注册但无 Java 调用点；`docs/16` §6 提到的 `sub_501208`/`sub_505774`/`sub_505C54` 是否写 `0x7FB510` 尚未复核，**UNVERIFIED**）。
+`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义**已闭合（2026-12-11）**：`nativeAd` 组 `N_TDO_CHECK`（uid/utk/cgroup/oldid/sbt/ts/sign）起线程 5×60s 上报 `gateway2-tcp-spam:8090`，Java 侧无调用者；`nativeAe` 是采集启动器（nib `0x11→0x22→0x44/0x88` 的状态机、`N_ENV_CHECK`、3×10s），由 `InfoGather.x()` 驱动——见 `docs/22` §四 与 `evidence/libincite-native-ae-6445.txt`。`0x7FB510` 的**读**者已定位为这两条上报线程（`0x804502` 作 env_type 选 host，`==2` → `test-gateway2-tcp-spam.soulapp-inc.cn`），其余写者仍 UNVERIFIED。
 
 ### 2.7 `0x804500`：`cs[10]` 的采集状态字（2026-12-10 新增，同日修订）
 

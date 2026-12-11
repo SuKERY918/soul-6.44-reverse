@@ -241,13 +241,46 @@ python tools/_sp_reg.py _work/inc2.bin 0x500e14 0x501000
 
 ---
 
-## 四、环境与产物
+## 四、nativeAd / nativeAe：libIncite 的两条上报类 native
+
+`EnvDetection` 的 10 个 native 里，`nativeAd`/`nativeAe` 不做同步检测，只**编排 + 组包 + 起线程上报**，
+返回值仅表示「任务是否启动」；结论在服务端。完整取证见 `evidence/libincite-native-ae-6445.txt`。
+
+| 项 | nativeAd | nativeAe |
+|---|---|---|
+| Java 声明 | `EnvDetection.java:120`（无包装、全树无调用者） | `c(ctx,int)` → `InfoGather.x()`：3 次 × 20 s，`-1` 重试 |
+| 签名 | `(Context;String;String)I` | `(Context;I)I` |
+| JNI 入口 → 实现 | `0x4DB43C` → `0x504BF4` | `0x4DB624` → `0x7C6E60`（槽 `0x7FC9E8`）→ `0x504310` |
+| 报文 | `N_TDO_CHECK`：`uid`+`utk`+`extra_data{cgroup(/proc/self/cgroup)、oldid(DeviceUtils.getDeviceId)、sbt(%lu:%lu:%lu)、ts、sign}` | `N_ENV_CHECK`：base JSON + `ndg/ndg_1/appv` |
+| 上报 | 线程 `0x505D30`，`gateway2-tcp-spam(.soulapp-inc.cn):8090`，**5 次 / 60 s** | 线程 `0x505774`，同网关，**3 次 / 10 s** |
+| 返回 | `1` 已启动；`-1` env/ctx 空、base 空、组包失败；线程创建失败抛 C++ 异常 | 同左；入参 0 时空操作返回 `1` |
+
+**与 nib 状态机（`0x804500`，docs/23 §23.2）对齐**：nativeAe 是 `0x11 → 0x22 → 0x44/0x88` 的唯一写者链——
+`0x504358`（采集开始）→ `0x5043F8`（报文就绪）→ 线程 `0x505970`（成功 `0x44`）/ `0x505948`（失败 `0x88`），
+线程创建失败另在 `0x5047C0` 置 `0x88`。两条线程都用 `*(u8*)0x804502 == 2` 在 `test-gateway2-tcp-spam.soulapp-inc.cn`
+与 `gateway2-tcp-spam.soulapp.cn` 间选路（rodata 为 ASCII-hex 文本，XOR `0x34` 解出）。
+
+同一注册点的其余 8 个方法：`nativeInit/nativeGetGbHost/nativeAb/nativeAc/nativeAt/nativeIp/nativeBb/nativeAg`
+（表 `0x7CA318`，见证据文件 §1.2）。未定：`0x492BA8` 网络栈协议与报文是否二次加密、`0x4FDE38` 后续字段全集、
+`0x7C6F10` 语义。
+
+---
+
+## 五、环境与产物
 
 - frida-server 17.30.0(arm64)已推至设备 `/data/local/tmp/frida-server`,`su -c … -D` 可列进程;但 `attach`/`spawn` 注入后进程即被 cENV 反调试终结(`frida.TransportError: agent connection closed unexpectedly`),因此本轮全部改为 **dd 读 `/proc/<pid>/mem`** 的零注入路线。
 - 新增工具:`tools/fr_probe.py`(frida 能力探测,结论如上)、`tools/_gt_str2.py`(adrp+add 字符串引用扫描,已在 libGTNetwork 上用)。
 - 复核用的运行时镜像:`_work/gt2.bin`、`_work/inc2.bin`;初始镜像 kept 在 `_work/dump/`。当前仓库内这些镜像均已缺失（见文首复现状态）。
 
-## 修订记录（2026-12-10）
+## 修订记录
+
+**2026-12-11**
+
+1. 新增 §四：`nativeAd`/`nativeAe` 语义（注册表 `0x7CA318`、实现地址、报文类型、网关 8090、重试参数、
+   nib 写入点 `0x504358/0x5043F8/0x505970/0x505948/0x5047C0`）；原 §四 顺延为 §五。
+2. 证据：`evidence/libincite-native-ae-6445.txt`、`_work/nativeadae.md`、复核脚本 `_work/inc_ver.py`。
+
+**2026-12-10**
 
 1. §1 表：`cGetDeviceId(Context)` 更正为 `cGetDeviceId()`（无参），与 `evidence/jni-tables.txt:64`、jadx `Authentication.java:59`、`docs/19` 一致。
 2. §1 表与 §1.1：删除「不是设备号 / 只返回 `/storage/emulated/0`」的断言，改标 UNVERIFIED 并给出 Java 调用方反证（`Utility.java:331-336` 把返回值当设备号）。

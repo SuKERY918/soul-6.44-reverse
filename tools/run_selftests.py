@@ -56,7 +56,7 @@ CASES = [
     },
     {
         "name": "hi_fp",
-        "desc": "Hi.btk/bth 与指纹 key（hex^0x34、DES/ECB/PKCS5 签名）",
+        "desc": "Hi.btk/bth（含 19 品牌厂商码）与指纹 key（hex^0x34、DES/ECB/PKCS5 签名）",
         "args": ["tools/hi_calc.py", "selftest"],
         "stat": re.compile(r"selftest (\d+)/(\d+) PASS"),
         "label": "hi_calc",
