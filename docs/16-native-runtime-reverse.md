@@ -287,7 +287,18 @@ d = bytes(x ^ 0x34 for x in bytes.fromhex(hexstr))
 | `0x3D3C2A` | `L8rFMb79q.-mCZsi` |
 | `0x3D9D21` | `aaaaaaaaaaaaaaaaaaaaaaa` |
 
-libIncite 内嵌的 AES key `L8rFMb79q.-mCZsi`、IV `aTACefKpu2Z-im-i`、DES key `soulapp123!@#` 与 Java 层完全一致 —— 原生侧做的是同一套 AES 封装，不是额外一层加密。`U8rFMc79Y*-mXZQi` 是新发现、用途未定。
+libIncite 内嵌的 AES key `L8rFMb79q.-mCZsi`、IV `aTACefKpu2Z-im-i`、DES key `soulapp123!@#` 与 Java 层完全一致 —— 原生侧做的是同一套 AES 封装，不是额外一层加密。`U8rFMc79Y*-mXZQi` **用途已闭合（2026-12-11）**：ICMP 隐蔽上报载荷专用 AES-128-CBC 密钥，配 IV `jTGU6wnygEH*h83u`（§9.3）。
+
+### 9.3 `U8rFMc79Y*-mXZQi` = ICMP 载荷 AES key（2026-12-11 新增）
+
+- key 定义 `0x3C7D25`（hex 文本 `^0x34` 解出），IV `0x3C8DDB`；全镜像唯一引用点 `0x500B04`
+  （`sub_4C8690` 解 key → `0x4C8C88` AES-128-CBC-PKCS7 → `0x474A2C` base64）。
+- 所在函数真入口 `0x500398`，唯一调用者 `0x500EA8`（`StartICMP` `0x500E14` 内）；JNI 链：
+  `EnvDetection.i(ctx,prop,type)` → 表 `0x7CA3D0` → `0x4DB7AC` → PLT `0x7C6E70` → `GOT[0x7FC9F0]=0x500E14`。
+- 载荷：`getICMPBase()` JSON + `extra_data{sv,c1..c16,sign}` + `ts` → gzip → AES-128-CBC-PKCS7 → base64
+  → ICMP Echo（type 8，反码和校验，body ≤ 966B）→ `health-check.soulapp.cn`（env==2 时 `health-check-qa`）。
+- 回写 `0x7FB628`（= `0x804501`）：失败 `|=4`（`"%s SendIcmp failed"`），成功 `|=8`——`0x501208` 的 `|4`/`|8` 触发条件即此。
+- 细节与置信度：`evidence/libincite-icmp-payload-6445.txt`、`_work/u8rf.md`。
 
 ## 10 libGTNetwork 现状
 
@@ -350,8 +361,8 @@ python tools/_dec_emu.py
 1. ~~`Hi.bth()` 的 native 实现与变换算法~~ —— 已闭，见 `docs/17-native-Hi注册链与btk密钥.md`（实现位于 libsoulpower `0x3863A0`，`%llx` + 校验位）。
 2. ~~`nativeIp` 的 `upLoadIp` 判定与 `s.c()` 的 IP 上报 URL~~ —— 已闭：旧记的模块偏移 `0x264E14` 有误（隐含错误基址 `0x73E3E02000`），按同一 `GOT[0x7FC9F0]=0x73E4066E14` 与正确镜像基址 `0x73E3B66000` 复算为 **`0x500E14`**；该处是合法 AArch64 的 `StartICMP`（字段 `sv` = `init.svc.adbd`、`c1..c6`），见 `docs/22` 第三节。旧记「`0x264E14` 只是 IAT 静态初值、运行时被壳改写」**UNVERIFIED**（缺改写前快照）。
 3. `nativeAt` = `openat` 包装、`nativeAg` = 查 `SConfiger.NEW_ITEMS`、`nativeAb` = 反注入总检，均已闭，见 `docs/18`。
-4. `off_7FB510` 是否会被 `sub_501208` / `sub_505774` / `sub_505C54` 改写（当前只确认 `nativeInit` 写；与 §6 统一，**UNVERIFIED**）。
-5. `U8rFMc79Y*-mXZQi` 的用途。
+4. ~~`off_7FB510` 是否会被 `sub_501208` / `sub_505774` / `sub_505C54` 改写~~ —— **已闭（2026-12-11）**：全镜像唯一写者是 `nativeInit` `0x4DB4C4 strb w19,[x8]`，三函数均不写，`evidence/libincite-7fb510-writer-6445.txt`。
+5. ~~`U8rFMc79Y*-mXZQi` 的用途~~ —— **已闭（2026-12-11）**：ICMP 隐蔽上报载荷 AES-128-CBC key，见 §9.3、`evidence/libincite-icmp-payload-6445.txt`。
 6. cs 真机样本 `[12..15]` 残差的 sb3 实参取证（docs/12 遗留）。
 7. ~~Authentication 设备号算法~~ —— 已闭，见 `docs/22` 第一节（`cGetDeviceId` 返回外部存储路径、语义 UNVERIFIED；`cGenerateDeviceId` 从 7 条伪装 `log.txt` 取回 base64url、`cCheckSimulator` 恒 0、`cGetSmId` = 时间戳 16 字节摘要 hex、`cGetSMKEY` = `NvAb7tUJYol6UNoBa5Jt`）。
 8. ~~libGTNetwork `0xE782C` 的 SDK 分支采集~~ —— 已闭，见 `docs/22` 第二节（SDK<28 直接退出；`Build.FINGERPRINT`/`android_id`/`boot_id`/`_id`/`versionName`/`getPackageCodePath`/`/system/fonts`/ABI/`flash.locked`/`%016llx%016llx`，另含预置凭据 `UExRMTEwNjdA…`）。

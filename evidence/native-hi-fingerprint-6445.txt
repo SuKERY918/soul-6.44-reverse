@@ -150,6 +150,14 @@
 结论：`0x51A570` = 上述厂商码（本机 BRAND=`OnePlus` → 8），**不是随机数/进程盐**；
 `docs/17` §4.1 与 `tools/hi_calc.py vendor/bth --brand` 已按此实现（selftest 36/36 PASS）。
 
+**真机采样（2026-12-11 补）**：运行期 dump `_work/dump/sp_full.bin`（pid 18291，OnePlus PLQ110）中
+`0x51A570 = 0x00000008`、`0x51A560`（once 标志）= `0x…01`、`0x51A548` = 堆指针（29 字节 key 串），
+即 bth/btk 已初始化且厂商码 = **8**，与静态推算一致。读取命令：
+
+```pwsh
+python -c "import struct;b=open(r'_work/dump/sp_full.bin','rb').read();print(struct.unpack_from('<I',b,0x51A570)[0])"
+```
+
 ## 5 指纹 native key（`ParamsInterceptor`）
 
 ### 5.1 `cGetMeituanId` = DES 密钥
@@ -233,7 +241,7 @@ python tools\hi_calc.py sign --device-id <id> --ms 1796210426000
 1. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入）。
 2. `U8rFMc79Y*-mXZQi` 用途。
 3. libIncite `nativeAd` / `nativeAe` 语义（`nativeIp` 见 `docs/22`，`nativeAt`/`nativeAg` 见 `docs/18`）。
-4. `0x51A570` 厂商码的真机取值未采样（静态已闭合；本机 BRAND=`OnePlus` 推算 8，需在 bth 调用点读 `0x51A570` 或对比抓包 `at`）。
+4. `0x51A570` 厂商码的**真机取值已采样**（2026-12-11）：`sp_full.bin`（pid 18291，OnePlus）`0x51A570 = 8`，与静态推算一致（§4 末）。
 
 ## 附：与 docs/17 旧文差异
 

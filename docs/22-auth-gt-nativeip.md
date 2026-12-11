@@ -226,6 +226,11 @@ if (v < 28)  goto 0xEFA38;                        // **SDK < 28 (Android 9) 全�
 
 即 `nativeIp` 名义上是「上报 IP」,实际先做一轮 **adb/运行环境探测** 并序列化成 `{"sv":..,"c1":..,…,"c6":..}`,再由 `0x501208` 线程外发。`init.svc.adbd` 与 cENV 的 `nativeAb` 同属反调试点,只是这里走的是属性读取而非注入扫描。
 
+> **2026-12-11 修订提示（UNVERIFIED）**：本表待按 `_work/u8rf.md` §5 重写——`sv` 疑为 `0x7FB3C0` 的 float
+> 而 `init.svc.adbd` 疑进 `c1`；实际字段不止 `c1..c6`，还有 `c7..c16`、`extra_data`、`ts`、`sign`。
+> 载荷加密/外发链路（AES-128-CBC key `U8rFMc79Y*-mXZQi` → ICMP Echo → `health-check.soulapp.cn`）见
+> `docs/16` §9.3 与 `evidence/libincite-icmp-payload-6445.txt`。
+
 ### 3.4 复核方法(可重现)
 
 ```

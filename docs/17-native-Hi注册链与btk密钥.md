@@ -278,10 +278,16 @@ python _work\hi_vendor_parse2.py                     # 19 个品牌关键字解�
 
 ## 8 仍未闭
 
-1. `0x51A570` 厂商码的真机取值未采样（静态已逐位还原，见 §4.1；本机 `OnePlus` 推算 8，
-   可在 bth 调用点读 `0x51A570` 或对比抓包 `at` 复核）。
-2. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入该槽）。
-3. `U8rFMc79Y*-mXZQi` 用途。
+1. `0x51A570` 厂商码的**真机取值已采样（2026-12-11）**：运行期 dump `sp_full.bin`（pid 18291，OnePlus PLQ110）
+   中 `0x51A570 = 0x00000008`、`0x51A560`（once 标志）已置位、`0x51A548` 为 29 字节 key 串的堆指针，
+   即 bth/btk 已初始化且厂商码 = **8**，与 §4.1 静态推算一致；剩余仅为「换品牌机复采」。
+2. `off_7FB510` 的其它写者**已闭合（2026-12-11）**：全镜像扫描（LL/SC、指针消费污点、`adrp+add` 直取址、
+   `memcpy` 目的段）确认唯一写点是 `nativeInit` 内 `0x4DB4C4 strb w19,[x8]`（`w2` 低 8 位，`RunEnv`），
+   其余 5 处均为读取（`0x4DB4BC/0x4DB520/0x50124C/0x5057C8/0x505D7C`）；`0x8044E0` 的 memcpy 最远到
+   `0x8044FF`，不触及 `0x804502`。证据：`evidence/libincite-7fb510-writer-6445.txt`、`_work/inc7fb510.md`。
+3. `U8rFMc79Y*-mXZQi` 用途**已闭合（2026-12-11）**：ICMP 隐蔽上报载荷的 AES-128-CBC 密钥
+   （IV `jTGU6wnygEH*h83u`），定义 `0x3C7D25`、唯一引用点 `0x500B04`（`0x500398`，经 `StartICMP` 调用），
+   见 `docs/16` §9.3 与 `evidence/libincite-icmp-payload-6445.txt`。
 4. libIncite `nativeAd` / `nativeAe` 语义**已闭合（2026-12-11，`docs/22` §四 + `evidence/libincite-native-ae-6445.txt`）**：`nativeAd` = `N_TDO_CHECK` 上报（5×60s），`nativeAe` = 采集启动器（`N_ENV_CHECK`，3×10s，nib `0x11→0x22→0x44/0x88`）；`nativeIp` 归 `docs/22`，`nativeAt`/`nativeAg` 归 `docs/18`。
 
 本章与 `docs/22` 无重叠：`docs/22` 只讲 auth / GT / nativeIp，不含 `bth`/`btk`/`chk`/指纹 key。

@@ -124,11 +124,15 @@ return v7 == 0
 
 直接返回 `*GOT[0x7FB518]` 指向的字节。该字节是 **`nib` 流程状态字节**（`docs/02` 字段表、`docs/15` §15.4.4、`docs/16` §6 同口径）：`0x11` 开始采集、`0x22` 报文组装完成、`0x44` 上传成功、`0x88` 失败，按位 OR 后实测出现 `0x33`/`0x77`。写者是 `sub_504310` / `sub_505774`，**不是** `nativeInit` 写的环境标志——`nativeInit` 写的是相邻的 `0x7FB510`（`RunEnv` 字节，见 §2.6）。
 
-dump 时 `GOT[0x7FB518] = 0x73E436A502`（模块偏移 `0x804502`）；该 GOT 值依赖已缺失的运行时镜像，**UNVERIFIED**。
+dump 时 `GOT[0x7FB518] = 0x73F26C1500`（模块偏移 `0x804500`，与 `docs/23` §23.11 的槽表一致）；
+旧记 `0x73E436A502` 系跨镜像/笔误，不影响本节结论。
 
 ### 2.6 nativeAb / nativeAc / nativeAd / nativeAe / nativeInit / nativeGetGbHost
 
-`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义**已闭合（2026-12-11）**：`nativeAd` 组 `N_TDO_CHECK`（uid/utk/cgroup/oldid/sbt/ts/sign）起线程 5×60s 上报 `gateway2-tcp-spam:8090`，Java 侧无调用者；`nativeAe` 是采集启动器（nib `0x11→0x22→0x44/0x88` 的状态机、`N_ENV_CHECK`、3×10s），由 `InfoGather.x()` 驱动——见 `docs/22` §四 与 `evidence/libincite-native-ae-6445.txt`。`0x7FB510` 的**读**者已定位为这两条上报线程（`0x804502` 作 env_type 选 host，`==2` → `test-gateway2-tcp-spam.soulapp-inc.cn`），其余写者仍 UNVERIFIED。
+`nativeInit` `0x4DB48C`、`nativeGetGbHost` `0x4DB4F4` 与 docs/16 的结论一致（`CMP W0,#2` + `CSEL` 选域名；`strb w19,[x8]` 写 `0x7FB510` 的 `RunEnv` 字节，该槽已确认写者只有 `nativeInit`）。`nativeAc` 为 76 字节 `mmap` 载荷自检，见 docs/16 第 5 节。`nativeAd` / `nativeAe` 语义**已闭合（2026-12-11）**：`nativeAd` 组 `N_TDO_CHECK`（uid/utk/cgroup/oldid/sbt/ts/sign）起线程 5×60s 上报 `gateway2-tcp-spam:8090`，Java 侧无调用者；`nativeAe` 是采集启动器（nib `0x11→0x22→0x44/0x88` 的状态机、`N_ENV_CHECK`、3×10s），由 `InfoGather.x()` 驱动——见 `docs/22` §四 与 `evidence/libincite-native-ae-6445.txt`。`0x7FB510` 的**写者已闭合（2026-12-11）**：全镜像只有 `nativeInit` 的 `0x4DB4C4 strb w19,[x8]` 一处
+（写入 `w2` 低 8 位 `RunEnv`），另有 5 处读取（`0x4DB4BC/0x4DB520/0x50124C/0x5057C8/0x505D7C`）；其中
+`0x5057C8`/`0x505D7C` 即 nativeAd/nativeAe 线程按 `0x804502 == 2` 选测试网关。旧 UNVERIFIED（`sub_501208`/
+`sub_505774`/`sub_505C54` 是否写该槽）随之关闭：都不写。证据：`evidence/libincite-7fb510-writer-6445.txt`。
 
 ### 2.7 `0x804500`：`cs[10]` 的采集状态字（2026-12-10 新增，同日修订）
 

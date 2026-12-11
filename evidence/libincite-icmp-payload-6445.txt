@@ -1,0 +1,59 @@
+# libIncite ICMP 隐蔽上报载荷与 `U8rFMc79Y*-mXZQi`（6.44.5）
+
+对象：`cn.soulapp.android` 6.44.5（versionCode 26112404），设备 OnePlus PLQ110 / Android 17。
+镜像：`_work/dump/inc_full.bin`（libIncite 运行期 dump，base `0x73F1EBD000`，偏移==vaddr，
+md5 `c2d9469f509920057749b8f972cfc8be`）。文中偏移均为镜像偏移。
+
+本文关闭 `docs/16` §9 的「`U8rFMc79Y*-mXZQi` 用途未定」（`docs/16:290/354-5`、`docs/17` §8-3）。
+取证脚本：`_work/u8verify.py`、`u8dis.py`、`u8fields.py`、`u8ref.py`、`u8callers.py`、`u8java.py`；
+完整笔记 `_work/u8rf.md`（322 行）。
+
+## 1 结论
+
+`U8rFMc79Y*-mXZQi` = **ICMP 隐蔽上报载荷的 AES-128-CBC 密钥**，配 IV `jTGU6wnygEH*h83u`。
+
+| 项 | 值 |
+|---|---|
+| key 定义 | `0x3C7D25`，32 字符 hex 文本 `610c46727957030d6d1e19596c6e655d`，`^0x34` 后 16 字节 |
+| IV 定义 | `0x3C8DDB`，`jTGU6wnygEH*h83u` |
+| 唯一引用点 | `0x500B04`（`adrp x0,#0x3C7000; add x0,x0,#0xD25`），全镜像 1 处；`sp_full.bin`/磁盘 `.so`/APK/jadx 均 0 处（磁盘 `.text/.rodata` 与 APK 的 dex 均为密文，0 命中不构成反证） |
+| 解密/使用 | `0x500B14 bl 0x4C8690`（hex→bytes + `eor v0.16b,#0x34`）→ `0x500B4C bl 0x4C8C88`（AES-128-CBC-PKCS7）→ `0x500B5C bl 0x474A2C`（base64） |
+| 所在函数 | 真入口 `0x500398`，唯一 `bl` 调用者 `0x500EA8`（在 `StartICMP` `0x500E14` 内） |
+
+`0x4C8C88` 指令级确认：`mov w1,#0x80` → `0x6174F0` = `AES_set_encrypt_key(128)`、`0x6174D4` =
+`AES_cbc_encrypt(enc=1)`；填充长度 `(len+0x10) & ~0xF`、填充字节 = padlen（PKCS7）。gzip 由
+`0x4C81C4` = `deflateInit2_(-1, 8, 31, 9, 0, "1.2.8")` 完成（windowBits 31 = gzip）。
+
+## 2 链路
+
+```
+Java EnvDetection.i(ctx, prop, type)
+  → JNI 表 0x7CA3D0（name @0x7CA3C0 / sig @0x7CA3C8）
+  → 0x4DB7AC（nativeIp 入口）→ PLT 0x7C6E70 → GOT[0x7FC9F0] = 0x500E14（StartICMP）
+  → 0x500EA8 bl 0x500398：组 JSON
+       getICMPBase() 基础 JSON
+       + extra_data{sv, c1..c16, sign(0x4772F0)}
+       + ts
+  → gzip → AES-128-CBC-PKCS7(key 0x3C7D25, iv 0x3C8DDB) → base64
+  → ICMP Echo（type=8/code=0，标准反码和校验，body ≤ 966B）
+  → health-check.soulapp.cn（env_type==2 时 health-check-qa.soulapp.cn）
+```
+
+结果回写 `0x7FB628`（= `0x804501`，`docs/23` §23.11.1）：发送失败 `|= 4`（`"%s SendIcmp failed"` @`0x3C7D46`），
+成功 `|= 8`。`0x501208` 的 `|4`/`|8` 由此补上触发条件。
+
+## 3 与既有文档的对应
+
+- `docs/16` §9 密钥池：`U8rFMc79Y*-mXZQi` 与 `L8rFMb79q.-mCZsi`/`aTACefKpu2Z-im-i`/`soulapp123!@#`
+  同池但**用途不同**——前者是 ICMP 载荷专用 AES-128-CBC key；后两者是 HTTP 采集通道的 AES/IV 与 DES key。
+- `docs/17` §8-3：用途未定 → 闭合。
+- `docs/22` §3.3 字段表：`sv` 疑为 `0x7FB3C0` 的 float 而非 `init.svc.adbd`（后者疑进 `c1`），且表只到 `c6`，
+  实际还有 `c7..c16`、`extra_data`、`ts`、`sign`——该表**需按 `_work/u8rf.md` §5 重写**，原文保留但标 UNVERIFIED。
+
+## 4 未定
+
+1. `c1..c16` 的业务语义（约 70% 置信）；`sign`（`0x4772F0`）编码未逐字节还原。
+2. `0x4C5DE8`/`0x7C65F0` 的具体 syscall 未取符号（ICMP socket/sendto 形态）。
+3. 服务端如何解密/解析该载荷不可见（仅静态链路）。
+4. 附带观测：该 IV 与 Java `cn/soul/android/upload/util/a.java:25`（SoulFileAESHelper）的 IV 常量相同，
+   但 Java 侧 key/用途不同（上传文件加密）。
