@@ -55,6 +55,13 @@ CASES = [
         "label": "cs 6.44.5 真机样本",
     },
     {
+        "name": "hi_fp",
+        "desc": "Hi.btk/bth 与指纹 key（hex^0x34、DES/ECB/PKCS5 签名）",
+        "args": ["tools/hi_calc.py", "selftest"],
+        "stat": re.compile(r"selftest (\d+)/(\d+) PASS"),
+        "label": "hi_calc",
+    },
+    {
         "name": "soulcrypt_fp",
         "desc": "7 字段指纹 AES 向量 4/4",
         "args": ["tools/soulcrypt_fp.py", "selftest"],

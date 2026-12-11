@@ -1,19 +1,34 @@
-# 17 - Hi 类 native 注册链与 btk 密钥
+# 17 - Native 注册链：Hi.bth/btk、ParamsInterceptor 与指纹 key
+
+> 6.44.5 复核（2026-12-11）：本章 §1–§6 已可由公开样本 dump 静态复核，证据见
+> `evidence/native-hi-fingerprint-6445.txt`，复算脚本 `tools/hi_calc.py`、`_work/hi17.py`。
 
 ## 1 结论
 
-`cn.soulapp.android.ghost.Hi` 的两个 native 方法由 **libsoulpower.so** 注册，不是 libGTNetwork：
+`cn.soulapp.android.ghost.Hi`、`cn.soulapp.baseutility.fingerprint.ParamsInterceptor`、
+`cn.soulapp.android.soulpower.SoulPowerful` 三类 native 方法都由 **libsoulpower.so** 注册
+（不是 libGTNetwork），且落在**同一个注册函数**里：
 
-| Java 方法 | jni 签名 | native fn（libsoulpower 镜像 vaddr） |
+| Java 方法 | jni 签名 | native fn（镜像 vaddr） |
 |---|---|---|
 | `Hi.bth` | `(JLjava/lang/String;)Ljava/lang/String;` | `0x3863A0` |
 | `Hi.btk` | `()Ljava/lang/String;` | `0x386458` |
+| `ParamsInterceptor.cGetAt` | `()Ljava/lang/String;` | `0x38649C` |
+| `ParamsInterceptor.cGetMeituanId` | `()Ljava/lang/String;` | `0x3866A8` |
 
-`Hi.btk()` 返回常量字符串 **`common_security_risk_time_hex`**（29 字节）。该串是 `SConfiger` 的开关名：`jy/f.java:236-238`（`e(long)`）里 `Hi.a()` 取开关名、`SConfiger.getBoolean(strA, true)` 为真（或开关名为空）时调 `Hi.bth(...)`，否则回退 `Long.toHexString(j11)`。
+- **`Hi.btk()` 返回常量 `common_security_risk_time_hex`**（29 字节）：函数内 static 缓冲 `0x51A548`
+  里存的是密文（`0x320CA0` 起），读取时逐字节 `^ 0x1F`。
+- 该串是 `SConfiger` 开关名：`jy/f.java:236-238`，开关为真（或开关名为空）时调 `Hi.bth`，否则回退 `Long.toHexString`。
+- **`Hi.bth(t, str)`** 返回 `"%llx"` 串，倒数第二位替换成校验字符：
+  `chk = *(u32*)0x51A570 ^ (((t/60000) ^ atoi(str)) & 0xF)`，字符 `chk<10 ? '0'+chk : 'W'+chk`。
+  基值 `0x51A570` 由 `__call_once` 回调 `0x397FD4` → `0x398034(env)` 写入，**输入是 `Build.BRAND`，不是随机数**。
+- **指纹 key**：`cGetMeituanId()` = `"soulapp123!@#"`（13B，hex 常量 `^0x34` 得到）；
+  `cGetAt()` = `hex(epoch_ms)`（`gettimeofday` → `usec/1000` → `"%lu"` → `stoul` → 十六进制）；
+  指纹 `sign` = `Base64(DES/ECB/PKCS5(deviceId + "-" + at_ms, "soulapp123!@#"))`。
 
 ## 2 定位方法
 
-`JNIEnv->RegisterNatives` 在 `JNINativeInterface` 里偏移 **0x6B8**。全过程只用镜像 + capstone，不依赖 frida。
+`JNIEnv->RegisterNatives` 在 `JNINativeInterface` 里偏移 **0x6B8**。全过程只用镜像 + capstone，不依赖 frida：
 
 ```python
 # 1) 扫所有 ldr xN,[xM,#0x6b8]
@@ -23,7 +38,10 @@ for off in range(0, len(img)-4, 4):
 # 2) 对每个 hit 回扫 0x80 字节，跟踪 adrp xN,#page + add xN,xN,#imm，得出 FindClass 用的类名地址
 ```
 
-> 复现状态：UNVERIFIED（缺 `_work/dump/gt_image.bin`、`_work/dump/soulpower_image.bin`）。本章 §1–§6 的注册函数地址、表地址、基址与反汇编均来自未入库的运行期内存镜像；磁盘 `.so` 的 `.rodata` 已被 Virbox 加密，`cn/soulapp/android/ghost/Hi`、`bth`、`btk`、`common_security_risk_time_hex` 等字符串在其上均搜不到，故除 `docs/16 §10` 的 GT 导出符号（可由磁盘 `.dynsym` 复核）外，本章无法由仓库静态复核。
+> 复现状态：**已闭**。镜像为 6.44.5 公开样本（`samples/Soul_6.44.5.apk`）运行期 dump：
+> `_work/dump/sp_full.bin`，base `0x7410e7a000`，md5 `d3a2b48ae87e61d2089372106c962a1c`，`vaddr == 文件偏移`。
+> 磁盘 `.so` 的 `.rodata` 被 Virbox 加密、`.rela.plt` 被清空（size=0），所以字符串搜索与 PLT→dynsym
+> 映射不可用；本章地址一律用镜像 vaddr，§7 中标注「判定」的符号名为行为推断。
 
 ### 2.1 libGTNetwork（base 0x7441EC3000）
 
@@ -38,14 +56,20 @@ for off in range(0, len(img)-4, 4):
 | `vboxNative` | `()I` | `0xE6004` |
 | `blNative` | `()I` | `0xE645C` |
 
-libGTNetwork 的字符串池里**没有** `bth`/`btk`。
+libGTNetwork 的字符串池里**没有** `bth`/`btk`/`cGetAt`/`cGetMeituanId`。
 
-### 2.2 libsoulpower（base 0x75A0CC3000）
+### 2.2 libsoulpower 的注册点（6.44.5）
 
-- 字符串：`cn/soulapp/android/ghost/Hi` @`0x3187E0`、`bth` @`0x3079F3`、`btk` @`0x309360`。
-- 三者的 32/64 位绝对指针引用均为 0 —— 表用 `adrp+add` 运行时算址，指针搜索无效。
-- 全镜像 23 处 `ldr #0x6b8`，回扫后 `0x38684C` 与 `0x386AE0` 命中 `0x3187E0 / 0x3079F3 / 0x309360`。
-- **`0x3867C8` 就是 Hi 的注册函数**：
+| 类 | 类名串 | 注册点 | 说明 |
+|---|---|---|---|
+| `ParamsInterceptor` | `0x317A79` | `0x386724` | 2 条表（`cGetMeituanId`/`cGetAt`） |
+| `Hi` | `0x3187E0` | `0x3867C8` | 2 条表（`bth`/`btk`），`w3=2` |
+| `SoulPowerful` | `0x315310` | `0x386884` | 17 条表 @`0x4E8688`（0x198 字节），`w3=0x11` |
+
+二次路径 `0x386924`：先用 `0x38CB74`（`Build.BRAND`）取串，再把上述三类**重新注册一遍**，
+`0x386A00` 依次调用 8 个 init：`0x38EF48 / 0x396870 / 0x3940C0 / 0x390C68 / 0x397710 / 0x3977C4 / 0x3A10A0 / 0x397A38`。
+
+`0x3867C8`（Hi）关键汇编：
 
 ```asm
 3867e0  adrp x1,#0x318000 ; add x1,x1,#0x7e0   ; "cn/soulapp/android/ghost/Hi"
@@ -56,117 +80,214 @@ libGTNetwork 的字符串池里**没有** `bth`/`btk`。
 38680c  adrp x11,#0x309000 ; add x11,x11,#0x360     ; "btk"
 386810  adrp x12,#0x309000 ; add x12,x12,#0x32a     ; "()Ljava/lang/String;"
 386814  adrp x13,#0x386000 ; add x13,x13,#0x458     ; fn 0x386458
-386830  stp x8,x9,[sp,#8]      ; name,sig
-386834  stp x10,x11,[sp,#0x18] ; fn,name
-386838  stp x12,x13,[sp,#0x28] ; sig,fn
+386830  stp x8,x9,[sp,#8] ; stp x10,x11,[sp,#0x18] ; stp x12,x13,[sp,#0x28]
 386848  mov w3,#2
-38684c  ldr x8,[x8,#0x6b8] ; blr x8
+38684c  ldr x8,[x8,#0x6b8] ; blr x8                  ; RegisterNatives
 ```
-
-同一函数在 `0x3868E8` 用 `0x11` 条表注册 `0x315310` 指的另一个类；在 `0x386A64` 用 2 条表注册 `0x317A79` 指的类；`0x386AE0` 再注册一次 Hi（两处同表）。
 
 ## 3 Hi.btk
 
 ```asm
 386458  sub sp,sp,#0x30 ; …栈保护…
-386474  bl unk_397B68
+386474  bl 0x397B68
 386478  …canary 检查… RET
 ```
 
-`sub_397B68`：`call_once` 初始化后把 `qword_51A548`（29 字节堆串）逐字节 `^ 0x1F` 推入 `std::string`，再 `NewStringUTF`（JNI op `0x538`）返回。
+`0x397B68` 是函数内 static 的 C++ 惯用形态：
 
-- 密文常量：`0x320CA0` 起 29 字节
-  `7c7072727071406c7a7c6a6d766b66406d766c74406b76727a40777a67`
-- `^ 0x1F` → `common_security_risk_time_hex`
-- 内存镜像里 `qword_51A548[0]=0x745E117C20`，堆上已是明文，说明 btk 至少执行过一次（该镜像已缺，见 §2 复现状态）。
+- 缓冲 `0x51A548`：`{begin, end, cap|1}` 24 字节；`end = begin+0x1D`
+- guard 字节 `0x51A560`：`ldarb` 检查 → `__cxa_guard_acquire`（`0x4DBA20`）→ 初始化 →
+  `__cxa_guard_release`（`0x4DBA30`）；异常路径 `__cxa_guard_abort`（`0x4DBA40`）
+- 初始化：`operator new(0x1D)`（`0x4DB310`），从 `0x320CA0` 拷 29 字节，填 `0x51A548`；
+  再 `__cxa_atexit(fn=0x397CFC, arg=&0x51A548, dso=0x4E8680)`（`0x4DB2B0`）
+- 析构 `0x397CFC`：`begin=[arg]`；非空则 `operator delete`
+- 读取：`ldp begin,end,[0x51A548]` → 逐字节 `^0x1F` → `std::string` → `NewStringUTF`
+
+密文（`0x320CA0`，29B）：
+
+```
+7c7072727071406c7a7c6a6d766b66406d766c74406b76727a40777a67
+```
+
+`^0x1F` → `common_security_risk_time_hex`。
 
 ## 4 Hi.bth
 
-`0x3863A0`：
+`0x3863A0`：`GetStringUTFChars`（`+0x548`）→ `atoi`（`0x4DB630`）→ `ReleaseStringUTFChars`（`+0x550`）
+→ `0x397D50(env, t, arg2)`。
+
+`0x397D50`：
 
 ```asm
-3863cc  CBZ X3, loc_386418          ; str==NULL 时跳过
-3863e0  ldr x8,[x8,#0x548]          ; GetStringUTFChars
-3863f4  bl  unk_4DB630              ; atoi(chars)
-3863fc  mov w22,w0
-386408  ldr x8,[x8,#0x550]          ; ReleaseStringUTFChars
-38641c  mov x0,x20 ; mov x1,x19 ; mov w2,w22
-386428  bl  unk_397D50              ; 核心
-```
-
-`sub_397D50(env, jlong t, int arg2)`：
-
-```asm
-397d78  adrp x2,#0x30A000 ; add x2,x2,#0xE98   ; fmt = "%llx" @0x30AE98
+397d78  adrp x2,#0x30A000 ; add x2,x2,#0xE98   ; "%llx" @0x30AE98
 397d8c  sub x0,x29,#0x30                        ; char buf[32]
-397d90  mov w1,#0x20
-397d94  mov x3,x20                              ; t
+397d90  mov w1,#0x20 ; mov x3,x20
 397d9c  bl  0x4DB640                            ; snprintf(buf,32,"%llx",t)
 397da4  bl  0x4DB300                            ; strlen
-397db8  …  std::string 构造（SSO<23 / 堆分配）
-397e9c  ldr w22,[x8,#8]?                        ; v33 = qword_51A568[1]
+397e34  cmp x21,#1 ; b.hi continue              ; len<=1 → 原样返回
+397e60  adrp x8,#0x51A000 ; add x8,x8,#0x568
+397e68  ldar x8,[x8] ; cmn x8,#1 ; b.eq skip    ; std::once_flag @0x51A568
+397e74  stp x9,x8,[sp,#0x30]                    ; 闭包（env 指针所在栈槽）
+397e80  mov x0,&flag ; mov x1,&closure ; mov x2,0x397FD4
+397e94  bl  0x4DB5C0                            ; __call_once(flag, arg, fn)
+397e98  ldr w22,[0x51A570]                      ; chk 基值
+397ea0  bl  0x4DBC70                            ; 无参副作用调用，结果未用（疑 rand）
+397ea4  M = 0x45E7B272F608770F
+397eb4  smulh x8,x20,x8 ; lsr x9,x8,#0x3f ; add w8,w9,w8,lsr#14   ; t/60000
+397ec0  eor w8,w8,w19                           ; ^= atoi(str)
+397ec4  and w8,w8,#0xf
+397ec8  eor w8,w22,w8                           ; chk
+397ed0  '0'/'W'(0x57) 选择，add chk
+397efc  sturb w8,[x9,#-2]                       ; buf[len-2]
+397f1c  NewStringUTF
 ```
 
-校验位计算（反编译）：`chk = (qword_51A568[1] ^ ((t * 0x45E7B272F608770F) >> 78) ^ arg2) & 0xF`。`0x45E7B272F608770F = ceil(2^78 / 60000)`，`(t * M) >> 78 = t / 60000` 向下取整（实测 `t=1796210426000` 时得 `29936840`，与 `t/60000` 一致），即 `chk = (rand ^ (t/60000) ^ atoi(str)) & 0xF`。
+即 `chk = (u32@0x51A570) ^ (((t / 60000) ^ atoi(str)) & 0xF)`，
+字符 `chk<10 ? '0'+chk : 'W'+chk`（`'W'=0x57`，`+10..15` 正好是 `'a'..'f'`）。
+`0x45E7B272F608770F = ceil(2^78 / 60000)`，`(t*M)>>78 = floor(t/60000)`。
+`t=1796210426000` 时 `t/60000 = 29936840`。
 
-写回：
+`0x51A570` 的写入：`__call_once` 回调 `0x397FD4` 取 `env` 调 `0x398034`，`str w0,[0x51A570]`。
+
+`0x398034(env)`（`0x398034`–`0x399F9C`，约 8KB）：
+
+- 首步 `bl 0x38CB74`：`FindClass("android/os/Build")`（`0x305039`）→
+  `GetStaticFieldID/GetStaticObjectField("BRAND")`（`0x31AF8E`）→ `GetStringUTFChars`
+- 之后是 `strlen`/`std::string`/`0x39A5D4` + 从 `0x302F60` 起的 16B 常量解码；
+- 函数体 `bl` 统计：`push_back` 139、`operator delete` 51、`operator new` 26、`strchr` 19、
+  `memcmp` 19、`memcpy` 5、`strlen` 3，**无 `rand`/`getrandom`/时钟调用**
+- 结论：`0x51A570` = `Build.BRAND` 的确定性派生值（低 4 位参与 chk），**不是随机数/进程盐**。
+
+## 5 指纹 native key
+
+### 5.1 cGetMeituanId ≠ 美团，是 DES 密钥
+
+`0x3866A8`：`0x38E088("475b4158554444050607157417" @0x31535B, out, 0x64)`
+
+`0x38E088`：`strlen` → 每两个 hex 字符解一字节 → `movi v0.16b,#0x34` 向量化 `eor`（标量尾路径同 `#0x34`）→ NUL。
+
+```
+0x47 0x5b 0x41 0x58 0x55 0x44 0x44 0x05 0x06 0x07 0x15 0x74 0x17
+ ^0x34 →
+ 's'  'o'  'u'  'l'  'a'  'p'  'p'  '1'  '2'  '3'  '!'  '@'  '#'
+```
+
+13 字节 `soulapp123!@#`。`DESKeySpec(str.getBytes())` 只取前 8 字节 → 实际 DES key `soulapp1`。
+
+### 5.2 cGetAt = hex(epoch_ms)
+
+`0x38649C`：
 
 ```asm
-397edc  v35 = (chk>=10) ? 87 : 48        ; 'a' : '0'
-397ef0  v36 = v35 + chk                  ; '0'..'9' / 'a'..'f'
-397efc  buf[len-2] = v36                 ; 覆盖倒数第二个字符
-397f1c  NewStringUTF                     ; 返回
+3864c4  bl   0x38CB74                       ; Build.BRAND 串（交给可选回调）
+3864cc  add  x0,sp,#0x20 ; mov x1,#0          ; gettimeofday(&tv, NULL)
+3864d8  bl   0x4DB5F0
+3864dc  ldp  x9,x10,[sp,#0x20]               ; tv_sec, tv_usec
+3864e0  M2 = 0x20C49BA5E353F7CF
+3864f0  smulh/asr/add → x10 = usec/1000
+3864fc  madd x3,x9,#1000,x10                 ; 毫秒
+38651c  bl   0x4DB640                        ; snprintf("%lu"@0x31AF8A, 20, ms)
+38652c  ldr  x8,[0x51A438] ; cbz ; blr        ; 可选回调 (brand, buf)，值 0x73f2157488（anon rw 段）
+386538  strlen ; 386598 memcpy 到 std::string
+3865ac  bl   0x4DB650                        ; std::stoul(str,0,10)
+3865b8  bl   0x3829E8                        ; ulong → 十六进制串
 ```
 
-即返回值 = `"%llx"` 格式化串，**倒数第二位被换成十六进制校验字符**。
+即 `cGetAt() = hex(当前毫秒时间戳)`；先落十进制串再 `stoul`，是为了让 `0x51A438` 的回调能替换时间。
 
-## 5 导入符号解析
+### 5.3 sign 与请求头
 
-`libsoulpower` 的 PLT 桩形如 `adrp x16,#0x510000; ldr x17,[x16,#imm]; br x17`，读 GOT 得运行时地址，减去 maps 段基址得文件偏移，再用 `tools/sym_at.py` 在 `libc.so` / `libc++_shared.so` 的 `.symtab` 里查符号。
+`fingerprint/a.java:80` 等价于 `DES/ECB/PKCS5Padding`（`Cipher.getInstance("DES")`），
+key 来自 `DESKeySpec(key.getBytes())`，输出走自定义 Base64（字母表标准）。
 
-| PLT | GOT | 符号 |
+`ParamsInterceptor.java:50-70`：
+
+```
+at   = Long.toHexString(f134252d)                       ; 毫秒
+sign = Base64(DES-ECB-PKCS5(f134249a + "-" + f134252d, cGetMeituanId())).trim()
+apv  = f134251c   tk = f134250b   sthor = f134253e（非空才加）
+sdkv = 2.0.26     pv = 2.0.26.81.18   gh = e895d5e   os = android
+User-Agent = "Dalvik/2.1.0 (Linux; U; Android <ver>; <BRAND>/<DEVICE> Build/<ID>)"
+```
+
+构造链：`Utility.java:139` → `FingerService.g(ctx, f134187i, f134188j, f134189k, cb)`
+（`Utility.java:445-448`：`f134187i=str`、`f134188j=str2`、`f134189k=str4`）→
+`FingerService.java:208` `new ParamsInterceptor(str, str3, str2, j11, SoulPowerful.i(ctx, j11/1000, gfh+"/fingerprint/androidUpload", ""))`。
+因此 `f134249a = f134187i`（deviceId，`soulDeviceID` 渠道）、`f134250b = f134189k`、`f134251c = f134188j`。
+
+## 6 导入符号解析
+
+`libsoulpower` 的 PLT 桩形如 `adrp x16,#0x510000; ldr x17,[x16,#imm]; br x17`。
+6.44.5 的 `.rela.plt` 已被清空（`size=0`），PLT→dynsym 无法静态映射；下表「来源」列：
+「运行期」= 6.44.0 时代用 GOT→maps→符号解析得到，「判定」= 本次按调用形态/参数量推断。
+
+| PLT | 符号 | 来源 |
 |---|---|---|
-| `0x4DB630` | `0x510330` | `atoi`（`mov x1,xzr; mov w2,#0xa`） |
-| `0x4DB640` | `0x510338` | `snprintf` |
-| `0x4DB2B0` | `0x510170` | `pthread_once` |
-| `0x4DB300` | `0x510198` | `strlen`（`0x1010101...` 掩码） |
-| `0x4DB310` | `0x5101A0` | `operator new`（`_Znwm`） |
-| `0x4DB320` | `0x5101A8` | `memcpy` |
-| `0x4DB330` | `0x5101B0` | `operator delete`（`_ZdlPv`） |
-| `0x4DB340` | `0x5101B8` | `std::__ndk1::__basic_string_common<true>::__throw_length_error` |
-| `0x4DB430` | `0x510230` | `std::__ndk1::basic_string::push_back` |
-| `0x4DB4A0` | `0x510268` | `std::__ndk1::basic_string::basic_string(const&)` |
-| `0x4DB5C0` | `0x5102F8` | `std::__ndk1::__call_once` |
+| `0x4DB2B0` | `__cxa_atexit(fn,arg,dso)`（三参） | 判定（旧表误记 `pthread_once`） |
+| `0x4DB2F0` | `__stack_chk_fail` | 运行期 |
+| `0x4DB300` | `strlen` | 运行期 |
+| `0x4DB310` | `operator new` | 运行期 |
+| `0x4DB320` | `memcpy` | 运行期 |
+| `0x4DB330` | `operator delete` | 运行期 |
+| `0x4DB340` | `std::__ndk1::__throw_length_error` | 运行期 |
+| `0x4DB430` | `std::__ndk1::basic_string::push_back` | 运行期 |
+| `0x4DB4A0` | `std::__ndk1::basic_string::basic_string(const&)` | 运行期 |
+| `0x4DB5C0` | `std::__ndk1::__call_once(flag,arg,fn)` | 运行期 |
+| `0x4DB5F0` | `gettimeofday(tv, 0)` | 判定 |
+| `0x4DB630` | `atoi` | 运行期 |
+| `0x4DB640` | `snprintf` | 运行期 |
+| `0x4DB650` | `std::__ndk1::stoul(str, idx, base)` | 判定（对象指针入参） |
+| `0x4DBA20` | `__cxa_guard_acquire` | 判定 |
+| `0x4DBA30` | `__cxa_guard_release` | 判定 |
+| `0x4DBA40` | `__cxa_guard_abort` | 判定 |
+| `0x4DBC70` | 疑 `rand`（`bl` 后结果未用） | 判定 |
 
-注意：`libc.so` 的 `.dynsym` 全是 `st_value=0`，必须用 `.symtab`（`SHT_SYMTAB=2`）解析；`maps` 里的 `offset` 字段是**文件偏移**，段内偏移要再加上段起点的文件偏移。
-
-## 6 复现脚本
+## 7 复现脚本
 
 ```powershell
-python tools\_jnitab.py            # 解析 libGTNetwork 的 0xF57F8 表
-python tools\_hi_reg.py            # 反汇编 libsoulpower 0x3867C0-0x386B60
-python tools\_hi_sig.py            # 读 bth/btk 的 jni 签名
-python tools\_btk_dec.py           # btk 常量 XOR 0x1F 解出明文
-python tools\_bth_fmt.py           # 读 bth 的 "%llx"
-python tools\_libc_fn.py           # 反汇编 libc 目标函数 + 读全局
-python tools\sym_at.py _work\libs\libc.so <fileoff>...
+python tools\hi_calc.py btk                          # 密文 ^0x1F
+python tools\hi_calc.py bth --t 1796210426000 --arg2 0 --w22 0
+python tools\hi_calc.py key                          # hex 常量 ^0x34
+python tools\hi_calc.py sign --device-id <id> --ms 1796210426000
+python _work\hi17.py tab                             # 读 0x4E8688 表
+python _work\hi17.py dis 0x397D50 0x397F30           # bth 核心
 ```
 
-## 7 仍未闭
+## 8 仍未闭
 
-1. `qword_51A568[1]` 的初始化来源（`__call_once` 内部，疑似 `rand()`/`getrandom`）——需要 frida 在此处读值，或继续追 `0x397E60` 起的 call_once 回调 `0x398034`（镜像已缺，UNVERIFIED）。
-2. `off_7FB510` 的其它写者（`nativeInit` 已确认写入该槽，见 `docs/18` §2.5）。
+1. `0x51A570` 的 32 位派生算法：已知输入 `Build.BRAND` + 内嵌常量、无随机/时钟调用，8KB 函数未逐位还原；
+   需要精确值时在真机 bth 调用点读 `0x51A570`。
+2. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入该槽）。
 3. `U8rFMc79Y*-mXZQi` 用途。
-4. libIncite 的 `nativeAd` / `nativeAe` 语义仍开；`nativeIp` 已由 `docs/22` 闭合，`nativeAt` / `nativeAg` 已由 `docs/18` 闭合。
+4. libIncite `nativeAd` / `nativeAe` 语义仍开（`nativeIp` 归 `docs/22`，`nativeAt`/`nativeAg` 归 `docs/18`）。
 
-本章与 `docs/22` 无重叠：`docs/22` 只讲 auth / GT / nativeIp，不含 `bth`/`btk`/`chk`，两章的关键结论互不引用。
+本章与 `docs/22` 无重叠：`docs/22` 只讲 auth / GT / nativeIp，不含 `bth`/`btk`/`chk`/指纹 key。
 
-## 修订记录（2026-12-10）
+## 修订记录
 
-1. §1：`jy/f.java:272` 更正为 `:236-238`，并按源码写明开关分支（`SConfiger.getBoolean` 为真或开关名为空才走 `Hi.bth`，否则回退 `Long.toHexString`）。
-2. §2 增补复现状态：注册链、表地址与反汇编均来自缺失的 `gt_image.bin` / `soulpower_image.bin`，磁盘 `.so` 字符串已加密，除 `docs/16 §10` 的 GT 导出符号外本章无法静态复核。
-3. §3：`qword_51A548[0]` 明文观测改为"内存镜像里"，并标注镜像已缺。
-4. §4：校验位魔数由"除以 1000"更正为 `ceil(2^78/60000)`，即 `(t*M)>>78 = t/60000`（实测 `t=1796210426000 → 29936840`）。
-5. §4：`(chk>=10)?87:48` 的字符注释由 `'W'` 更正为 `'a'`，写回区间更正为 `'0'..'9' / 'a'..'f'`（十六进制校验字符）。
-6. §7：闭合项更新——`nativeIp` 归 `docs/22`，`nativeAt`/`nativeAg` 归 `docs/18`；保留 `qword_51A568[1]` 来源、`off_7FB510` 其它写者、`U8rFMc79Y` 与 `nativeAd`/`nativeAe` 为未闭项。
+**2026-12-10**
 
+1. §1：`jy/f.java:272` 更正为 `:236-238`，并按源码写明开关分支。
+2. §2 增补复现状态（当时缺镜像）。
+3. §3：`qword_51A548[0]` 明文观测改为「内存镜像里」。
+4. §4：校验位魔数由「除以 1000」更正为 `ceil(2^78/60000)`。
+5. §4：`(chk>=10)?87:48` 注释由 `'W'` 更正为 `'a'`，写回区间更正为 `'0'..'9' / 'a'..'f'`。
+6. §7：`nativeIp` 归 `docs/22`，`nativeAt`/`nativeAg` 归 `docs/18`。
+
+**2026-12-11（6.44.5 静态复核）**
+
+1. §2 复现状态由 UNVERIFIED 改为已闭：公开 dump `sp_full.bin`（md5、base 见 §2），
+   `_work/hi17.py` 可复跑；新增 §2.2 注册点总表（`ParamsInterceptor` `0x386724`、
+   `SoulPowerful` `0x386884` 17 条 @`0x4E8688`、二次注册路径 `0x386924` + 8 个 init）。
+2. §3 修正 btk 初始化形态：**函数内 static + `__cxa_guard_*` + `__cxa_atexit(0x397CFC)`**；
+   `0x51A548` 是 `{begin,end,cap}` 三元组，不是 `qword` 数组；补 `0x4DB2B0` 三参 atexit 判定。
+3. §4 修正 chk 公式与掩码顺序：`chk = w22 ^ (((t/60000)^arg2)&0xF)`；`w22 = *(u32*)0x51A570`；
+   补 `__call_once(0x4DB5C0)` 调用形态、`0x4DBC70` 无参调用、`len<=1` 早退。
+4. §4 闭合 `0x51A570` 来源：`0x397FD4` → `0x398034(env)`，输入 `Build.BRAND`（`0x38CB74`），
+   **非 `rand()`/`getrandom`**；给出 `0x398034` 内 `bl` 统计。
+5. 新增 §5「指纹 native key」：`cGetMeituanId`=`soulapp123!@#`（hex `^0x34`）、
+   `cGetAt`=`hex(epoch_ms)`（`gettimeofday`+`stoul`+`0x3829E8`）、`sign`=DES/ECB/PKCS5+Base64、
+   请求头与 `FingerService`/`Utility` 构造链。
+6. §6 导入符号表补 `0x4DB5F0/0x4DB650/0x4DBA20/0x4DBA30/0x4DBA40/0x4DBC70`，并修正
+   `0x4DB2B0` 的旧标注；新增「来源」列区分运行期解析与判定。
+7. §7 复现脚本改指 `tools/hi_calc.py` + `_work/hi17.py`；§8 未闭项 1 改为「算法未逐位还原」。

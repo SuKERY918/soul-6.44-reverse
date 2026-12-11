@@ -1,0 +1,214 @@
+# native 注册链 / Hi.bth / Hi.btk / 指纹 key 静态复核（Soul 6.44.5）
+
+- 日期：2026-12-11
+- 镜像：`_work/dump/sp_full.bin`（libsoulpower.so，`/proc/<pid>/mem` 直读，vaddr == 文件偏移）
+  - base `0x7410e7a000`，md5 `d3a2b48ae87e61d2089372106c962a1c`
+- 工具：`_work/hi17.py`（`str` 读串 / `dis` 反汇编 / `tab` 读注册表）、`tools/hi_calc.py`（本文件数值复算）
+- 说明：磁盘 `.so` 的 `.rodata` 被 Virbox 加密（字符串搜不到），`.rela.plt` 已被清空（size=0），
+  故 PLT→dynsym 无法静态映射；§5 的符号名为行为判定 + 既有运行期映射，标「判定」者为推断。
+
+## 1 JNI 注册总表（同一函数内四处 RegisterNatives）
+
+`JNIEnv->RegisterNatives = JNIEnv* + 0x6B8`。
+
+| 类 | 类名串 | 注册点 | 方法（name→fn，签名） |
+|---|---|---|---|
+| `cn.soulapp.baseutility.fingerprint.ParamsInterceptor` | `0x317A79` | `0x386724` | `cGetMeituanId`→`0x3866A8`、`cGetAt`→`0x38649C`，`()Ljava/lang/String;` |
+| `cn.soulapp.android.ghost.Hi` | `0x3187E0` | `0x3867C8` | `bth`→`0x3863A0` `(JLjava/lang/String;)Ljava/lang/String;`；`btk`→`0x386458` `()Ljava/lang/String;` |
+| `cn.soulapp.android.soulpower.SoulPowerful` | `0x315310` | `0x386884` | 17 条，表 `0x4E8688`（0x198 字节，memcpy 到栈后注册，`w3=0x11`） |
+
+二次路径：`0x386924` 起先用 `0x38CB74`（Build.BRAND）取字符串，再把上面三类重新注册一遍，
+`0x386A00` 依次调用 8 个 init：`0x38EF48 / 0x396870 / 0x3940C0 / 0x390C68 / 0x397710 / 0x3977C4 / 0x3A10A0 / 0x397A38`。
+
+`0x3867C8` 关键汇编（与 6.44.0 时代一致）：
+
+```asm
+0x3867e0  adrp x1,#0x318000 ; add x1,x1,#0x7e0     ; "cn/soulapp/android/ghost/Hi"
+0x3867f0  ldr x8,[x0] ; ldr x8,[x8,#0x30] ; blr x8 ; FindClass
+0x386800  adrp x8,#0x307000  ; add x8,x8,#0x9f3     ; "bth"
+0x386804  adrp x9,#0x31e000  ; add x9,x9,#0x3d3     ; "(JLjava/lang/String;)Ljava/lang/String;"
+0x386808  adrp x10,#0x386000 ; add x10,x10,#0x3a0   ; fn 0x3863A0
+0x38680c  adrp x11,#0x309000 ; add x11,x11,#0x360   ; "btk"
+0x386810  adrp x12,#0x309000 ; add x12,x12,#0x32a   ; "()Ljava/lang/String;"
+0x386814  adrp x13,#0x386000 ; add x13,x13,#0x458   ; fn 0x386458
+0x386830  stp x8,x9,[sp,#8] ; stp x10,x11,[sp,#0x18] ; stp x12,x13,[sp,#0x28]
+0x386848  mov w3,#2
+0x38684c  ldr x8,[x8,#0x6b8] ; blr x8               ; RegisterNatives
+```
+
+## 2 Hi.btk（`0x386458` → `0x397B68`）
+
+函数内静态缓冲（C++ 函数内 static），布局：
+
+- `0x51A548`：`{begin, end, cap_or_1}` 24 字节（首指向堆，`end = begin+0x1D`，第三字 = `begin|1`）
+- `0x51A560`：guard 字节（`ldarb`），`__cxa_guard_acquire(0x51A560)`（`0x4DBA20`）→ 初始化 → `__cxa_guard_release`（`0x4DBA30`）；异常路径 `__cxa_guard_abort`（`0x4DBA40`）
+- 初始化：`operator new(0x1D)`（`0x4DB310`），从 `0x320CA0` 拷 29 字节（两条 16B load：`[x8]`、`[x8+0xD]`），写 `0x51A548`
+- 注册析构：`__cxa_atexit(fn=0x397CFC, arg=0x51A548, dso=0x4E8680)`（`0x4DB2B0`，三参形态）
+  - `0x397CFC`：`x8=[x0]`（begin）；非 0 时 `[x0+8]=begin` 后 `operator delete(begin)`（`0x4DB330`）
+
+读取路径：`ldp begin,end,[0x51A548]` → 逐字节 `eor w1,w8,#0x1F` `push_back`（`0x4DB430`）→ `NewStringUTF`。
+
+- 密文（`0x320CA0`，29B）：
+
+```
+7c7072727071406c7a7c6a6d766b66406d766c74406b76727a40777a67
+```
+
+- 明文：`common_security_risk_time_hex`
+
+> 6.44.0 文档里「`qword_51A548[0]` 堆上是明文」的运行期观察对应 btk 至少执行过一次；
+> 本次静态复核：镜像里 `0x51A548` 三元组全 0（App 冷启且未调用 btk 时即如此），不冲突。
+
+## 3 Hi.bth（`0x3863A0` → `0x397D50`）
+
+`0x3863A0`：`GetStringUTFChars`（`JNIEnv+0x548`）→ `atoi`（`0x4DB630`）→ `ReleaseStringUTFChars`（`+0x550`）→ 调 `0x397D50(env, t, arg2)`。
+
+`0x397D50` 逐指令要点：
+
+```asm
+0x397d78  adrp x2,#0x30A000 ; add x2,x2,#0xE98   ; "%llx" @0x30AE98
+0x397d8c  sub  x0,x29,#0x30                      ; char buf[32]
+0x397d90  mov  w1,#0x20 ; mov x3,x20
+0x397d9c  bl   0x4DB640                          ; snprintf(buf,32,"%llx",t)
+0x397da4  bl   0x4DB300                          ; strlen
+0x397e30  ... len = (size<=0x17 ? first_byte>>1 : [sp+0x18])
+0x397e34  cmp  x21,#1 ; b.hi continue            ; len<=1 → 直接返回原串
+0x397e60  adrp x8,#0x51A000 ; add x8,x8,#0x568
+0x397e68  ldar x8,[x8] ; cmn x8,#1 ; b.eq skip   ; std::once_flag @0x51A568 快路径
+0x397e74  stp  x9,x8,[sp,#0x30]                  ; closure = {&(sp+0x38), &t?}
+0x397e80  ... x0=&flag, x1=&closure, x2=0x397FD4
+0x397e94  bl   0x4DB5C0                          ; __call_once(flag, arg, fn)
+0x397e98  adrp x8,#0x51A000 ; ldr w22,[x8,#0x570] ; w22 = *(u32*)0x51A570
+0x397ea0  bl   0x4DBC70                          ; 无参副作用调用，返回值未用（疑 rand）
+0x397ea4  mov  x8,#0x770f ...                     ; M = 0x45E7B272F608770F
+0x397eb4  smulh x8,x20,x8
+0x397eb8  lsr  x9,x8,#0x3f
+0x397ebc  add  w8,w9,w8,lsr#14                   ; w8 = t/60000
+0x397ec0  eor  w8,w8,w19                         ; ^= atoi(arg2)
+0x397ec4  and  w8,w8,#0xf
+0x397ec8  eor  w8,w22,w8                         ; chk = w22 ^ ((t/60000 ^ arg2) & 0xF)
+0x397ed0  mov  w9,#0x57 ; mov w10,#0x30
+0x397ed8  cmp  w8,#0xa ; csel w9,w10,w9,lt        ; chk<10 ? '0' : 'W'
+0x397ef0  add  w8,w9,w8                          ; '0'+chk / 'W'+chk → '0'..'9','a'..'f'
+0x397efc  sturb w8,[x9,#-2]                       ; buf[len-2] = chk 字符
+0x397f1c  blr  x8                                 ; NewStringUTF(buf)
+```
+
+返回值 = `"%llx"` 串，**倒数第二位替换为校验字符**；`len<=1` 时原样返回。
+
+## 4 0x51A570（bth 的 chk 基值）来源
+
+`0x397FD4`（`__call_once` 回调，参数为闭包）：
+
+```asm
+0x397fd4  ... ldr x8,[x19] ... ldr x0,[x8]     ; 取 env
+0x398000  bl  0x398034
+0x398004  adrp x8,#0x51A000 ; str w0,[x8,#0x570] ; 保存 32 位结果
+0x39800c  bl  0x39254C                          ; 后续处理
+```
+
+`0x398034(env)` 概况（`0x398034`–`0x399F9C`，约 8 KB）：
+
+- 首步 `bl 0x38CB74` = **getBuildBrand(env)**：`FindClass("android/os/Build")`（串 `0x305039`）
+  → `GetStaticFieldID/GetStaticObjectField("BRAND")`（串 `0x31AF8E`）→ `GetStringUTFChars`
+- 之后是 `strlen` + `std::string` 构造 + `0x39A5D4` + 内嵌常量（`0x302F60` 起 16B）解码；
+- 函数体内 `bl` 目标统计：`push_back` 139、`operator delete` 51、`operator new` 26、`strchr` 19、
+  `memcmp` 19、`memcpy` 5、`strlen` 3，**无 `rand`/`getrandom`/时钟调用**
+- 结论：`0x51A570` 是 **Build.BRAND 的确定性派生值**（低 4 位参与 chk），不是随机数/进程盐。
+  具体 32 位算法未逐位还原（见 §7 未闭项 1）。
+
+## 5 指纹 native key（`ParamsInterceptor`）
+
+### 5.1 `cGetMeituanId` = DES 密钥
+
+`0x3866A8`：`0x38E088("475b4158554444050607157417" @0x31535B, out=sp+4, len=0x64)`
+
+`0x38E088`：`strlen` → 每 2 个十六进制字符解 1 字节（`'0'..'9'`、`'A'..'F'`、`'a'..'f'`）→
+`movi v0.16b,#0x34` 向量化 `eor`（一次 32B），标量尾路径同 `#0x34` → NUL 结尾。
+
+```
+0x475b4158554444050607157417 ^ 0x34(逐字节) = "soulapp123!@#"
+```
+
+13 字节；Java 侧 `DESKeySpec(str.getBytes())` 只取前 8 字节 → DES key = `soulapp1`。
+
+### 5.2 `cGetAt` = hex(epoch_ms)
+
+`0x38649C`：
+
+```asm
+0x3864c4  bl   0x38CB74                     ; Build.BRAND 串（传给可选回调）
+0x3864cc  add  x0,sp,#0x20 ; mov x1,#0           ; gettimeofday(&tv, NULL)
+0x3864d8  bl   0x4DB5F0
+0x3864dc  ldp  x9,x10,[sp,#0x20]            ; x9=tv_sec, x10=tv_usec
+0x3864e0  mov  x11,#0xf7cf ...                    ; M2 = 0x20C49BA5E353F7CF
+0x3864f0  smulh x10,x10,x11 ; asr x11,x10,#7 ; add x10,x11,x10,lsr#63  ; x10 = usec/1000
+0x3864fc  mov  w8,#0x3e8 ; madd x3,x9,x8,x10      ; x3 = sec*1000 + usec/1000 (ms)
+0x386508  adrp x2,#0x31A000 ; add x2,x2,#0xf8a   ; "%lu"
+0x38651c  bl   0x4DB640                            ; snprintf(buf,0x14,"%lu",ms)
+0x38652c  ldr  x8,[0x51A438] ; cbz skip ; blr x8   ; 可选回调 (brand,buf)
+0x386538  bl   0x4DB300                            ; strlen
+0x386598  bl   0x4DB320                            ; memcpy 到 std::string
+0x3865ac  bl   0x4DB650                            ; std::stoul(str, 0, 10)
+0x3865b?  bl   0x3829E8                            ; unsigned long → 十六进制串
+```
+
+即：`cGetAt() = hex(当前毫秒时间戳)`；中间先格式化成十进制再 `stoul`，是为了让
+`0x51A438` 处的可选回调（值 `0x73f2157488`，位于 libIncite 之后的匿名 rw 段）能改时间串。
+
+### 5.3 sign 与请求头
+
+`fingerprint/a.java:80`：
+
+```java
+Cipher cipher = Cipher.getInstance("DES");          // DES/ECB/PKCS5Padding
+cipher.init(1, b(str2));                             // DESKeySpec(key.getBytes())
+return Base64.encode(cipher.doFinal(str.getBytes()));
+```
+
+`ParamsInterceptor.java:50-70`：
+
+```
+at  = Long.toHexString(f134252d)                     // 毫秒时间戳
+sign= fingerprint.a.a(f134249a + "-" + f134252d, cGetMeituanId()).trim()
+       = Base64(DES-ECB-PKCS5(deviceId + "-" + at_ms, "soulapp123!@#"))
+apv = f134251c     tk = f134250b     sthor = f134253e（非空才加）
+sdkv=2.0.26  pv=2.0.26.81.18  gh=e895d5e  os=android  User-Agent=Dalvik/2.1.0 (Linux; U; Android …)
+```
+
+构造与调用方：
+
+- `FingerService.java:194`：`long j11 = Long.parseLong(ParamsInterceptor.cGetAt(), 16)`（即毫秒）
+- `FingerService.java:208`：`new ParamsInterceptor(str, str3, str2, j11, SoulPowerful.i(context, j11/1000, gfh+"/fingerprint/androidUpload", ""))`
+- `Utility.java:139` → `FingerService.g(ctx, f134187i, f134188j, f134189k, cb)`；`Utility.java:445-448` 中 `f134187i=str`、`f134188j=str2`、`f134189k=str4`
+  → `f134249a = f134187i`（deviceId）、`f134250b = f134189k`（tk）、`f134251c = f134188j`（apv）
+
+## 6 复算
+
+```powershell
+python tools\hi_calc.py btk
+python tools\hi_calc.py bth --t 1796210426000 --arg2 0 --w22 0
+python tools\hi_calc.py key
+python tools\hi_calc.py sign --device-id <id> --ms 1796210426000
+```
+
+输出见 `tools/hi_calc.py` 自带断言（btk 明文、密钥明文、chk 公式与 6.44.0 观测一致）。
+
+## 7 仍未闭
+
+1. `0x51A570` 的 32 位派生算法：已确认输入是 Build.BRAND + 内嵌常量、`0x398034` 内无随机/时钟调用，
+   但 8 KB 函数未逐位还原；若需要精确值，可在真机 bth 调用点读 `0x51A570`。
+2. `off_7FB510` 的其它写者（`docs/18` §2.5 已确认 `nativeInit` 写入）。
+3. `U8rFMc79Y*-mXZQi` 用途。
+4. libIncite `nativeAd` / `nativeAe` 语义（`nativeIp` 见 `docs/22`，`nativeAt`/`nativeAg` 见 `docs/18`）。
+
+## 附：与 docs/17 旧文差异
+
+| 项 | 旧文 | 本次 |
+|---|---|---|
+| btk 初始化 | `call_once` + `qword_51A548` | **函数内 static + `__cxa_guard_*` + `__cxa_atexit(0x397CFC)`**；`0x51A548` 是 `{begin,end,cap}` 三元组 |
+| bth chk 公式 | `(qword_51A568[1] ^ (t/60000) ^ arg2) & 0xF` | `*(u32*)0x51A570 ^ (((t/60000) ^ arg2) & 0xF)`（掩码在内层） |
+| `0x51A570` 来源 | 疑似 `rand()`/`getrandom` | `0x397FD4` → `0x398034(env)`，以 Build.BRAND 为输入，**非随机** |
+| 字符常量 | `'a'`(87) 注 | `0x57='W'`（`'W'+10='a'`），写回 `buf[len-2]` |
+| 指纹 key | 缺 | `cGetMeituanId`=「hex^0x34」=`soulapp123!@#`；`cGetAt`=hex(ms)；`sign`=DES/ECB/PKCS5+Base64 |
+| 注册链 | 仅 Hi | 同函数还注册 `ParamsInterceptor`（0x386724）与 `SoulPowerful`（0x386884） |
