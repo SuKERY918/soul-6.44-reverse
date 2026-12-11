@@ -1,15 +1,16 @@
-"""6.44.5 真机 cs 样本逐字节比对（输入 evidence/cs-native-6445.txt §8/§10）。
+"""6.44.5 真机 cs 样本逐字节比对（输入 evidence/cs-native-6445.txt §8/§10、evidence/cs-post-form-6445.txt）。
 
-四条抓包样本（2026-12-10 PLQ110）：
+五条抓包样本：
   phoneRegistered  18/18 全字节闭合
-  zzt/get/mobile   仅 [12..15] 不一致（UNVERIFIED）
-  v7/account/login 仅 [12..15] 不一致（UNVERIFIED）
+  zzt/get/mobile   仅 [12..15] 不一致（body 未记录，Q 不完整；机制见 cs-post-form-6445.txt §6）
+  v7/account/login 仅 [12..15] 不一致（同上）
+  v7/login POST    18/18 全字节闭合（2026-12-11 动态样本，Q 含 FormBody，见 cs-post-form-6445.txt）
   bundlePatches    18/18（§10.1，带 pageId，Q 可独立复算）
 
 另验 §10.2 三条堆内样本的 [2..9]（m1/p1；Q 未知，[12..15] 不计）。
 
-断言口径：phoneRegistered / bundlePatches 必须 18/18；zzt/login 必须 [0]/[1]/[2..9]/[10..11]/[16]/[17]
-一致，[12..15] 记为未闭合残差，不计失败但输出明确标注。
+断言口径：phoneRegistered / v7/login POST / bundlePatches 必须 18/18；zzt/login 两条历史样本必须
+[0]/[1]/[2..9]/[10..11]/[16]/[17] 一致，[12..15] 记为未闭合残差，不计失败但输出明确标注。
 
 默认模式：任一硬断言失败即 exit 1。
 """
@@ -63,6 +64,19 @@ SAMPLES = [
         at="1a260193d44",
         cs="02affdab3136d2a63d417777e0503be1778c",
         expect_full=False,
+    ),
+    dict(
+        name="v7/login POST(body 并入 Q)",
+        path="/v7/account/login",
+        query=("area=86&bi=%5B%221a2651ed493%22%2C46000%2C%22OnePlus%22%2C%22Android%22%2C37%2C17%2C%22PLQ110%22"
+               "%2C%22OnePlus%22%2C560%2C%221272*2603%22%2C%22soul%22%2C%22WIFI%22%2C%22zh_CN%22%5D"
+               "&bik=32755&pageId=LoginRegeister_PhoneNumEnter"
+               "&password=662af1cd1976f09a9f8cecc868ccc0a2"
+               "&phone=bTExV2poSExRTEFGblBNNk1QczBGQT09"
+               "&sMDeviceId=202611221551453c4d3b37d8bc8abbc624d56e53f739ee01e5d6bbd74c06e1"),
+        at="1a2651ed406",
+        cs="02afcabbc35f50e66c017787ef9a6937778c",
+        expect_full=True,
     ),
     dict(
         name="bundlePatches(§10.1)",

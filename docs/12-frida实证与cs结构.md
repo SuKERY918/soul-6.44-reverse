@@ -164,7 +164,7 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 
 ### 12.4.3 真机 6.44.5 抓包实测（phone 18/18 闭合）
 
-> 复现状态：已实测。2026-12-10 在 PLQ110（Android 17 / KernelSU）抓得 `api-account.soulapp.cn` 三条请求，完整输入与 `cs` 见 `evidence/cs-native-6445.txt` §8，校验脚本 `tools/verify_cs_native_6445.py`。
+> 复现状态：已实测。2026-12-10 在 PLQ110（Android 17 / KernelSU）抓得 `api-account.soulapp.cn` 三条请求，完整输入与 `cs` 见 `evidence/cs-native-6445.txt` §8；2026-12-11 又用假账号在同一端点触发一次 POST，并从进程内存取出**含 FormBody 的完整 Q**，见 `evidence/cs-post-form-6445.txt`。校验脚本 `tools/verify_cs_native_6445.py`（8/8 PASS）。
 
 抓包方法见 23.10：mitmproxy 经 `adb reverse` 作系统代理。关键障碍是 App 的 mount namespace 在开机时已把
 `/apex/com.android.conscrypt/cacerts` bind 到随后被删除的源 inode（mountinfo 显示 `//deleted`），Conscrypt
@@ -178,10 +178,14 @@ md5( sb3 + ys + "kG@yGB9" )[:4] == cs[12..15]
 | `/v2/account/phoneRegistered` | **18/18 一致**：`[2..9]=m1\|p1`、`[10..11]=77 57`、`[12..15]=m2`、`[16]=0x77`、`[17]=0x8c` |
 | `/zzt/get/mobile` | `[2..9]`、`[10..11]`、`[16]`、`[17]` 一致；`[12..15]` 实测 `fbce0f74` vs 计算 `6f85abbf` |
 | `/v7/account/login` | 同上；`[12..15]` 实测 `e0503be1` vs 计算 `e0bbbec9` |
+| `/v7/account/login`（2026-12-11 动态） | **18/18 一致**：Q 含表单字段 `area`/`password`/`phone`/`sMDeviceId`（按 key 排序并入），`[10..11]=77 87`、`[12..15]=ef 9a 69 37`、`[16]=0x77`、`[17]=0x8c` |
 
-`phoneRegistered` 的 18/18 是 12.3 布局、12.4.2 native 实现与 `tools/cs_spec.py` 三者一致的全字节证据。
-`zzt`/`login` 与 `phoneRegistered` 同走 `k.b`，但 `[12..15]` 无法用抓到的 URL 复算（已排除 ts ±30s、
-`bi` 编码变体、去 `area/phone`、无 query、加 host、不排序、原始编码直接追加），**这两条的 `[12..15]` 仍 UNVERIFIED**。
+`phoneRegistered` 与 2026-12-11 的 `v7/account/login` 都是 18/18 全字节证据：前者验证 GET，后者验证 POST。
+`zzt`/`login` 与 `phoneRegistered` 同走 `k.b`，但当年只留 URL、没留 body，`[12..15]` 无法用抓到的 URL 复算
+（已排除 ts ±30s、`bi` 编码变体、去 `area/phone`、无 query、加 host、不排序、原始编码直接追加）。
+2026-12-11 的动态样本证明根因是 **`Q` 少了 FormBody 字段**，不是公式错误（`evidence/cs-post-form-6445.txt` §6）；
+拦截器 `jy/f.java` 把表单字段 `URLDecoder.decode` 后与 URL 参数合并（同名 body 覆盖），再按 key 排序生成 `Q`。
+两条历史样本的 body（`password`/`phone`/`token`/`opToken`/`operator`）无法从历史抓包恢复，故保留「不可复现」标注。
 
 历史：6.44.0 的 4 条样本（10.4）当时 `[12..15]` 未闭合，原因同为 `Q` 不可得；6.44.5 抓包已证明公式成立，
 6.44.0 样本不再作为反例。

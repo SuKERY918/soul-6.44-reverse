@@ -33,7 +33,7 @@
 | 采集规模（6.44.5 实测） | `extra_data` 62 键、`device_info.dev` 69 键、`frigerprint` 43 键、指纹体 15 字段（6.44.0 基线为 132 / 55 / 91）；字段语义见 [02 章](docs/02-字段总表.md) |
 | 采集通道 | `POST https://data-collector.soulapp.cn/api/risk_data/report?sdkv=2.2.46.024`，体 = `gzip(Base64(AES-128-CBC-PKCS5(json)))` |
 | 指纹通道 | `POST https://fingerprint.soulapp.cn/fingerprint/androidUpload?pv=2.0.26.81.18&model=…`，体 = `Base64(AES-128-CBC(PKCS7, key="!n.2q6q6krWF7_WE", iv="6a54475536776e79", json + 四个 native 字段))`，`h` **不是恒等**（见 [13 章](docs/13-指纹体加密.md)） |
-| 主 App 签名 | REST 头 `cs` = 18 字节 / 36 hex。可离线预测其中 **12 字节**（`[2..9]`+`[12..15]`）：6.44.5 harness 3/3、6.44.0 oracle 22/22；`[1]`/`[10..11]`/`[16]` 是观测注入项（UNVERIFIED）；6.44.0 真机 4 样本 `[12..15]` 残差未闭合（Q 不可得）。详见 [23 §23.3](docs/23-核验与修订总表.md) |
+| 主 App 签名 | REST 头 `cs` = 18 字节 / 36 hex。可离线预测其中 **12 字节**（`[2..9]`+`[12..15]`）：6.44.5 harness 3/3、6.44.0 oracle 22/22；`[1]`/`[10..11]`/`[16]` 是观测注入项（语义见 23 §23.2.1/§23.11）；6.44.0 真机 4 样本 `[12..15]` 残差未闭合（缺 Q），6.44.5 POST 已动态 18/18 闭合（Q 含 FormBody，23 §23.14）。详见 [23 §23.3](docs/23-核验与修订总表.md) |
 | 采集签名 | 头 `sign` = `Base64(DES-ECB-PKCS5(appid + "-" + ms, key="soulapp1"))` |
 | 密钥 | AES key `L8rFMb79q.-mCZsi` / iv `aTACefKpu2Z-im-i`；DES 明文 `soulapp123!@#`（有效 8 字节 `soulapp1`）；埋点 DES `soulapp123!@#`、CIK `scoiuklapp!@#`、IM `123!@#zaqXSWqwer` / `123zaqwsx` |
 | 封控 | 客户端不做判定：仅按 `loginFailInfo.rejectCode`（10003 封禁 / 10005 跳 H5 / 10006 注销挽留）+ `promptWay`（POPUP / OPEN_URL）展示；HTTP 10100 + `NEED_YD_SILDER` 触发网易易盾滑块 |
@@ -109,6 +109,9 @@ tools/run_selftests.py          统一离线自检入口（PASS/SKIP/FAIL 汇总
 tools/cs_spec.py                cs 生成/校验（gen_cs；selftest、rest、diff）
 tools/verify_cs_oracle.py       22 组 oracle 回归（只断言 12 个可预测字节）
 tools/verify_cs_device.py       6.44.0 四样本结构回归（[12..15] 残差已知，默认非零）
+tools/verify_cs_native_6445.py  6.44.5 真机样本逐字节比对（8/8 PASS，含 2026-12-11 POST 动态样本）
+tools/scan_cs_writers.py        cs 各字节写入点扫描（对运行期镜像复跑 §23.11）
+tools/native_scan/              root 读进程内存定位签名 Q / cs（nativescan + memdump，不注入）
 tools/collect_crypto.py         采集通道 sign / AES / 端到端 verify
 tools/soulcrypt_fp.py           指纹体 g/h：构造、加密、解密（selftest 4/4）
 tools/known_keys.py             4 组 DES 密钥往返与围栏 sign 断言
@@ -175,11 +178,11 @@ CI 见 `.github/workflows/selftest.yml`：push/PR 跑上面的离线部分；手
 
 ## 证据
 
-`evidence/` 下为真机实测原文（已脱敏），共 18 个文件：
+`evidence/` 下为真机实测原文（已脱敏），共 20 个文件：
 
 - 请求/响应原文：`request-risk-data.txt`、`request-bundlepatches.txt`、`login-codelogin.txt`、`ban-response.txt`、`appeal-20001.txt`、`register-response.json`
 - 解密载荷：`payload-goble-base.json`、`payload-goble-base-from-cipher.json`、`payload-svcs.json`
-- `cs`：`cs-samples.txt`、`cs-oracle.txt`、`cs-oracle.json`、`cs-formula.txt`、`cs-native-6445.txt`
+- `cs`：`cs-samples.txt`、`cs-oracle.txt`、`cs-oracle.json`、`cs-formula.txt`、`cs-native-6445.txt`、`cs-post-form-6445.txt`
 - 密钥/加密向量：`keys-soulpower.txt`、`collect-crypto-vectors.txt`、`soulcrypt-h-vectors.txt`
 - JNI：`jni-tables.txt`
 
@@ -187,10 +190,9 @@ CI 见 `.github/workflows/selftest.yml`：push/PR 跑上面的离线部分；手
 
 以 [23 §23.3.4](docs/23-核验与修订总表.md) 为准：
 
-1. 6.44.0 真机 4 样本 `[12..15]` 复现：缺运行时 Q（`pageId` 未进抓包）与 `bi` 确切内容。
-2. `[10..11]` 的 native 语义：三套数据互斥，只能标 UNVERIFIED，需 6.44.5 真机 dump 或真实 `.so` 全量反汇编。
-3. 6.44.5 harness 三向量 `[10..11]` 与真机/oracle 矛盾，需排查 harness 打桩影响。
-4. `aa`（0x11/0x33/0x77）与 `nib` 状态字 `0x7FB518` 的关系，缺运行时镜像复核。
+1. 6.44.0 真机 4 样本 `[12..15]` 复现：缺运行时 Q（`pageId` 未进抓包）与 `bi` 确切内容；6.44.5 两条 2026-12-10 历史 POST 样本的 body 未留档，不可逐字节复现（机制见 23 §23.14）。
+2. 6.44.5 harness 三向量 `[10..11]` 与真机/oracle 矛盾：harness 把 `0x51A418` 相关函数固定返回 `0x42`，与真机取值路径不同，需重做打桩。
+3. native 地址级结论（05、16–22）待入库镜像全量复核；6.44.0 native 侧无镜像。
 
 后续补证路径与优先级见 [23 §23.6](docs/23-核验与修订总表.md)；docs/11 §11.9 另有三项人工验证未闭合（易盾滑块自动定位、一键登录取号、申诉接口 GC 过快）。
 

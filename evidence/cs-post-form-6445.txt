@@ -1,0 +1,99 @@
+# 6.44.5 动态闭合：POST 的 Q 含 FormBody 参数（v7/account/login）
+
+* 时间：2026-12-11 20:39–20:43（PLQ110，Android 17，已 root，Soul 6.44.5，pid 21661）
+* 触发方式：密码登录页填假账号 `19900000000` / `Test12345`，点「登录」。App 实际发出：
+
+  ```
+  POST https://api-account.soulapp.cn/v7/account/login?pageId=LoginRegeister_PhoneNumEnter
+  ```
+
+  请求被服务端拒绝（假账号），App 仍停在登录页；本文件只用这次请求做签名输入取证，不涉及任何账号结果。
+* 本文件记录从 **App 进程内存**读出的签名输入 **Q**、请求体、请求头与 **cs**，并逐字节复算。
+
+## 1. 内存取证方法（可复现）
+
+* 扫描器：`_work/trace/nativescan.c`（root 下以 8 MB 分块 + 重叠读 `/proc/<pid>/mem`，支持多个 hex pattern，全堆扫描约 0.1 s），
+  push 到 `/data/local/tmp/nativescan`。
+* 命中 pattern：`/zzt/get/mobile?bi=["`、`/v7/account/login?` 等（hex，见 §1.1），随后用 `_work/trace/memdump.c`
+  （`memdump <pid> <hex-start> <len>`）打印命中区可打印串。
+* 本次命中地址：Q 在 `0x68ac910` 附近，cs 在 `0x68acbc8` 附近（同一片请求装配区；地址随进程生命周期变化，不作稳定锚点）。
+
+### 1.1 扫描用 hex pattern
+
+| 目标 | ASCII | hex |
+| --- | --- | --- |
+| 任意请求的 `&bik=` | `&bik=` | `2662696b3d` |
+| 请求 URL 起头 | `/?` 前 9 字节路径 | 按需 |
+| 本样本 Q | `/v7/account/login?` | `2f76372f6163636f756e742f6c6f67696e3f` |
+
+## 2. 签名输入 Q（334 字符）
+
+```
+/v7/account/login?area=86&bi=["1a2651ed493",46000,"OnePlus","Android",37,17,"PLQ110","OnePlus",560,"1272*2603","soul","WIFI","zh_CN"]&bik=32755&pageId=LoginRegeister_PhoneNumEnter&password=662af1cd1976f09a9f8cecc868ccc0a2&phone=bTExV2poSExRTEFGblBNNk1QczBGQT09&sMDeviceId=202611221551453c4d3b37d8bc8abbc624d56e53f739ee01e5d6bbd74c06e1
+```
+
+关键点：**POST 表单字段 `area` / `password` / `phone` / `sMDeviceId` 与 URL 上的 `bi` / `bik` / `pageId` 一起按 key 排序并入 Q**，
+值均为 URL 解码后的形态。`bi[0]` 是毫秒时间戳 hex（`0x1a2651ed493`），与本次请求同时刻。
+
+## 3. 请求体（同一内存区域）
+
+```
+area=86&phone=bTExV2poSExRTEFGblBNNk1QczBGQT09&password=662af1cd1976f09a9f8cecc868ccc0a2&sMDeviceId=202611221551453c4d3b37d8bc8abbc624d56e53f739ee01e5d6bbd74c06e1
+```
+
+`password` 是 32 hex（App 端变换后的值，非明文）；`phone` 是 base64（App 端加密后的值）。
+这两者也原样并入 Q，所以只用 URL 无法复算 [12..15]。
+
+## 4. 请求头（H 的 7 段，按 key 排序拼接）
+
+| key | value |
+| --- | --- |
+| `User-Agent` | `cn.soulapp.android/b25cff Mozilla/5.0 (Linux; Android 17; PLQ110 Build/CP2A.260605.016; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/144.0.7559.132 Mobile Safari/537.36 SoulBegin-Android-6.44.5-wifi-SoulEnd` |
+| `aid` | `10000003` |
+| `at` | `1a2651ed406`（= 1796992847902 ms） |
+| `av` | `6.44.5` |
+| `di` | `axqawiRKxb0DAOl+I41eEQbO` |
+| `sdi` | `UExRMTEwNjdAja8EY1-JLg__9a5f9beff2103fa90fca8c0f3c42dc72` |
+
+`tk` 为空（未登录），按规则跳过。
+
+## 5. cs 与逐字节复算
+
+```
+cs = 02afcabbc35f50e66c017787ef9a6937778c
+```
+
+| 段 | 值 | 计算 |
+| --- | --- | --- |
+| [0] | `02` | 常量 |
+| [1] | `af` | 环境/状态位图（`libsoulpower+0x518BD8`），见 23 §23.11 |
+| [2..9] | `ca bb c3 5f 50 e6 6c 01` | m1 ∩ p1 交错 |
+| [10..11] | `77 87` | libIncite 状态字 `0x77` + `[D<<4\|7]`（D=8，见 23 §23.3.2/§23.11.3） |
+| [12..15] | `ef 9a 69 37` | m2 |
+| [16] | `77` | `aa`（与 [10] 同源的状态字） |
+| [17] | `8c` | `af ^ 0x23` |
+
+复算（`tools/cs_spec.py` 口径）：
+
+```
+ts = int("1a2651ed406", 16) // 1000 = 1796992848
+w  = "6b1bef50"
+
+p1 = PERM1(w), PERM1="42765183"  → bb5fe601
+m1 = md5(H + "SoulPowerful")[:4] → cac3506c
+m2 = md5(Q + PERM2(w) + "kG@yGB9")[:4], PERM2="25387164" → ef9a6937
+```
+
+**18/18 一致**，Q 与 cs 均为同一请求的运行时真值，互为独立证据。
+
+## 6. 与 2026-12-10 两条残留样本的关系
+
+* `zzt/get/mobile` `02afb8ab2536c9a606317737fbce0f74778c`、`v7/account/login` `02affdab3136d2a63d417777e0503be1778c`：
+  两者都是 `@FormUrlEncoded POST`（`IAccountApi.java:26-28`、`:39-43`），当年的抓包只留 URL 未留 body；
+  body 字段（`password` / `phone` / `token` / `opToken` / `operator`）无法从历史记录恢复，
+  因此这两条样本不能用「仅 URL 的 Q」复算 [12..15]——不一致是**输入缺失**，不是公式错误。
+* 机制已闭合：`jy/f.java` 的 `ParamsInterceptor` 把 FormBody 字段解码后并入 Q（与 URL 合并、body 同名覆盖），
+  本次同端点 `v7/account/login` 的动态样本 18/18 一致。
+* `zzt/get/mobile` 的字段名（`token` / `opToken` / `operator`）见 `IAccountApi.java:28` 与
+  `com.ishumei.smantifraud.l111l1111l1Il.l111l1111llIl = "operator"`；其 Q 结构为
+  `/zzt/get/mobile?bi=…&bik=…&opToken=…&operator=…&pageId=…&token=…`。
